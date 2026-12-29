@@ -151,542 +151,8 @@ MPESA_CONFIG = {
 PAYMENT_AMOUNT = int(os.getenv('PAYMENT_AMOUNT', 100))
 PAYMENT_PURPOSE = os.getenv('PAYMENT_PURPOSE', 'KCSE Cluster Points Calculation')
 
-# Grade to points mapping (Kenya KCSE)
-GRADE_POINTS = {
-    'A': 12, 'A-': 11, 'B+': 10, 'B': 9, 'B-': 8,
-    'C+': 7, 'C': 6, 'C-': 5, 'D+': 4, 'D': 3,
-    'D-': 2, 'E': 1
-}
-
-# Subject groups mapping - COMPLETE KCSE coverage
-SUBJECT_GROUPS = {
-    'Group I': ['english', 'kiswahili', 'mathematics'],
-    'Group II': ['biology', 'physics', 'chemistry', 'general_science'],
-    'Group III': ['history', 'geography', 'cre', 'ire', 'hre'],
-    'Group IV': [
-        'agriculture', 'computer', 'arts', 'woodwork', 'metalwork', 
-        'building', 'electronics', 'homescience', 'aviation',
-        'drawing_design', 'power_mechanics'
-    ],
-    'Group V': [
-        'french', 'german', 'arabic', 'kenya_sign_language', 
-        'music', 'business'
-    ]
-}
-
-# Subject name mapping for normalization
-SUBJECT_NAME_MAP = {
-    'mathematics': 'mathematics',
-    'english': 'english',
-    'kiswahili': 'kiswahili',
-    'physics': 'physics',
-    'chemistry': 'chemistry',
-    'biology': 'biology',
-    'geography': 'geography',
-    'history': 'history',
-    'cre': 'cre',
-    'ire': 'ire',
-    'hre': 'hre',
-    'general_science': 'general_science',
-    'homescience': 'homescience',
-    'music': 'music',
-    'french': 'french',
-    'german': 'german',
-    'arabic': 'arabic',
-    'kenya_sign_language': 'kenya_sign_language',
-    'business': 'business',
-    'agriculture': 'agriculture',
-    'computer': 'computer',
-    'arts': 'arts',
-    'woodwork': 'woodwork',
-    'metalwork': 'metalwork',
-    'building': 'building',
-    'electronics': 'electronics',
-    'aviation': 'aviation',
-    'drawing_design': 'drawing_design',
-    'power_mechanics': 'power_mechanics',
-    'mathematics_a': 'mathematics',
-    'mathematics_b': 'mathematics',
-    'home_science': 'homescience',
-    'art': 'arts',
-    'art_and_design': 'arts',
-    'building_construction': 'building',
-    'electricity': 'electronics',
-    'electricity_electronics': 'electronics'
-}
-
-# ===== COMPLETE CLUSTER DEFINITIONS - RESTORED =====
-
-CLUSTERS = {
-    1: {
-        'name': 'Cluster 1',
-        'description': 'Law',
-        'requirements': [
-            {'subjects': ['english', 'kiswahili'], 'type': 'specific', 'count': 1},
-            {'subjects': ['mathematics', 'any_group_ii'], 'type': 'specific_or_group', 'count': 1},
-            {'subjects': ['any_group_iii'], 'type': 'group', 'count': 1},
-            {'subjects': ['any_group_ii', '2nd_group_iii', 'any_group_iv', 'any_group_v'], 'type': 'group', 'count': 1}
-        ]
-    },
-    2: {
-        'name': 'Cluster 2',
-        'description': 'Business and Hospitality Related',
-        'requirements': [
-            {'subjects': ['english', 'kiswahili'], 'type': 'specific', 'count': 1},
-            {'subjects': ['mathematics'], 'type': 'specific', 'count': 1},
-            {'subjects': ['any_group_ii', 'any_group_iii'], 'type': 'group', 'count': 1},
-            {'subjects': ['any_group_ii', 'any_group_iii', 'any_group_iv', 'any_group_v'], 'type': 'group', 'count': 1}
-        ]
-    },
-    3: {
-        'name': 'Cluster 3',
-        'description': 'Social Sciences And Arts',
-        'requirements': [
-            {'subjects': ['english', 'kiswahili'], 'type': 'specific', 'count': 1},
-            {'subjects': ['mathematics', 'any_group_ii'], 'type': 'specific_or_group', 'count': 1},
-            {'subjects': ['any_group_iii'], 'type': 'group', 'count': 1},
-            {'subjects': ['any_group_ii', '2nd_group_iii', 'any_group_iv', 'any_group_v'], 'type': 'group', 'count': 1}
-        ]
-    },
-    4: {
-        'name': 'Cluster 4',
-        'description': 'Geosciences',
-        'requirements': [
-            {'subjects': ['mathematics'], 'type': 'specific', 'count': 1},
-            {'subjects': ['physics'], 'type': 'specific', 'count': 1},
-            {'subjects': ['biology', 'chemistry', 'geography'], 'type': 'specific', 'count': 1},
-            {'subjects': ['any_group_ii', 'any_group_iii', 'any_group_iv', 'any_group_v'], 'type': 'group', 'count': 1}
-        ]
-    },
-    5: {
-        'name': 'Cluster 5',
-        'description': 'Engineering, Technology',
-        'requirements': [
-            {'subjects': ['mathematics'], 'type': 'specific', 'count': 1},
-            {'subjects': ['physics'], 'type': 'specific', 'count': 1},
-            {'subjects': ['chemistry'], 'type': 'specific', 'count': 1},
-            {'subjects': ['biology', 'any_group_iii', 'any_group_iv', 'any_group_v'], 'type': 'specific_or_group', 'count': 1}
-        ]
-    },
-    6: {
-        'name': 'Cluster 6',
-        'description': 'Architecture, Building Construction',
-        'requirements': [
-            {'subjects': ['mathematics'], 'type': 'specific', 'count': 1},
-            {'subjects': ['physics'], 'type': 'specific', 'count': 1},
-            {'subjects': ['any_group_iii'], 'type': 'group', 'count': 1},
-            {'subjects': ['2nd_group_ii', '2nd_group_iii', 'any_group_iv', 'any_group_v'], 'type': 'group', 'count': 1}
-        ]
-    },
-    7: {
-        'name': 'Cluster 7',
-        'description': 'Computing, IT related',
-        'requirements': [
-            {'subjects': ['mathematics'], 'type': 'specific', 'count': 1},
-            {'subjects': ['physics'], 'type': 'specific', 'count': 1},
-            {'subjects': ['2nd_group_ii', 'any_group_iii'], 'type': 'group', 'count': 1},
-            {'subjects': ['any_group_ii', 'any_group_iii', 'any_group_iv', 'any_group_v'], 'type': 'group', 'count': 1}
-        ]
-    },
-    8: {
-        'name': 'Cluster 8',
-        'description': 'Agribusiness',
-        'requirements': [
-            {'subjects': ['mathematics'], 'type': 'specific', 'count': 1},
-            {'subjects': ['biology'], 'type': 'specific', 'count': 1},
-            {'subjects': ['physics', 'chemistry'], 'type': 'specific', 'count': 1},
-            {'subjects': ['3rd_group_ii', 'any_group_iii', 'any_group_iv', 'any_group_v'], 'type': 'group', 'count': 1}
-        ]
-    },
-    9: {
-        'name': 'Cluster 9',
-        'description': 'General Sciences',
-        'requirements': [
-            {'subjects': ['mathematics'], 'type': 'specific', 'count': 1},
-            {'subjects': ['any_group_ii'], 'type': 'group', 'count': 1},
-            {'subjects': ['2nd_group_ii'], 'type': 'group', 'count': 1},
-            {'subjects': ['3rd_group_ii', 'any_group_iii', 'any_group_iv', 'any_group_v'], 'type': 'group', 'count': 1}
-        ]
-    },
-    10: {
-        'name': 'Cluster 10',
-        'description': 'Actuarial science',
-        'requirements': [
-            {'subjects': ['mathematics'], 'type': 'specific', 'count': 1},
-            {'subjects': ['any_group_ii'], 'type': 'group', 'count': 1},
-            {'subjects': ['any_group_iii'], 'type': 'group', 'count': 1},
-            {'subjects': ['2nd_group_ii', '2nd_group_iii', 'any_group_iv', 'any_group_v'], 'type': 'group', 'count': 1}
-        ]
-    },
-    11: {
-        'name': 'Cluster 11',
-        'description': 'Interior Design',
-        'requirements': [
-            {'subjects': ['chemistry'], 'type': 'specific', 'count': 1},
-            {'subjects': ['mathematics', 'physics'], 'type': 'specific', 'count': 1},
-            {'subjects': ['biology', 'homescience'], 'type': 'specific', 'count': 1},
-            {'subjects': ['english', 'kiswahili', 'any_group_iii', 'any_group_iv', 'any_group_v'], 'type': 'specific_or_group', 'count': 1}
-        ]
-    },
-    12: {
-        'name': 'Cluster 12',
-        'description': 'Sport Science',
-        'requirements': [
-            {'subjects': ['biology', 'general_science'], 'type': 'specific', 'count': 1},
-            {'subjects': ['mathematics'], 'type': 'specific', 'count': 1},
-            {'subjects': ['any_group_ii', 'any_group_iii'], 'type': 'group', 'count': 1},
-            {'subjects': ['english', 'kiswahili', 'any_group_ii', 'any_group_iii', 'any_group_iv', 'any_group_v'], 'type': 'specific_or_group', 'count': 1}
-        ]
-    },
-    13: {
-        'name': 'Cluster 13',
-        'description': 'Medicine',
-        'requirements': [
-            {'subjects': ['biology'], 'type': 'specific', 'count': 1},
-            {'subjects': ['chemistry'], 'type': 'specific', 'count': 1},
-            {'subjects': ['mathematics', 'physics'], 'type': 'specific', 'count': 1},
-            {'subjects': ['english', 'kiswahili', '3rd_group_ii', 'any_group_iii', 'any_group_iv', 'any_group_v'], 'type': 'specific_or_group', 'count': 1}
-        ]
-    },
-    14: {
-        'name': 'Cluster 14',
-        'description': 'History',
-        'requirements': [
-            {'subjects': [], 'type': 'special', 'group': 'III', 'min_grade': 'C+', 'count': 1},
-            {'subjects': ['english', 'kiswahili'], 'type': 'specific', 'count': 1},
-            {'subjects': ['mathematics', 'any_group_ii'], 'type': 'specific_or_group', 'count': 1},
-            {'subjects': ['any_group_ii', '2nd_group_iii', 'any_group_iv', 'any_group_v'], 'type': 'group', 'count': 1}
-        ]
-    },
-    15: {
-        'name': 'Cluster 15',
-        'description': 'Agriculture',
-        'requirements': [
-            {'subjects': ['biology'], 'type': 'specific', 'count': 1},
-            {'subjects': ['chemistry'], 'type': 'specific', 'count': 1},
-            {'subjects': ['mathematics', 'physics', 'geography'], 'type': 'specific', 'count': 1},
-            {'subjects': ['english', 'kiswahili', '3rd_group_ii', 'any_group_iii', 'any_group_iv', 'any_group_v'], 'type': 'specific_or_group', 'count': 1}
-        ]
-    },
-    16: {
-        'name': 'Cluster 16',
-        'description': 'Geography Focus',
-        'requirements': [
-            {'subjects': ['geography'], 'type': 'specific', 'count': 1},
-            {'subjects': ['mathematics'], 'type': 'specific', 'count': 1},
-            {'subjects': ['any_group_ii'], 'type': 'group', 'count': 1},
-            {'subjects': ['2nd_group_ii', '2nd_group_iii', 'any_group_iv', 'any_group_v'], 'type': 'group', 'count': 1}
-        ]
-    },
-    17: {
-        'name': 'Cluster 17',
-        'description': 'French and German',
-        'requirements': [
-            {'subjects': ['french', 'german'], 'type': 'specific', 'count': 1},
-            {'subjects': ['english', 'kiswahili'], 'type': 'specific', 'count': 1},
-            {'subjects': ['mathematics', 'any_group_ii', 'any_group_iii'], 'type': 'specific_or_group', 'count': 1},
-            {'subjects': ['any_group_ii', 'any_group_iii', 'any_group_iv'], 'type': 'group', 'count': 1}
-        ]
-    },
-    18: {
-        'name': 'Cluster 18',
-        'description': 'Music and Arts',
-        'requirements': [
-            {'subjects': ['music'], 'type': 'specific', 'count': 1},
-            {'subjects': ['english', 'kiswahili'], 'type': 'specific', 'count': 1},
-            {'subjects': ['mathematics', 'any_group_ii', 'any_group_iii'], 'type': 'specific_or_group', 'count': 1},
-            {'subjects': ['any_group_ii', 'any_group_iii', 'any_group_iv', '2nd_group_v'], 'type': 'group', 'count': 1}
-        ]
-    },
-    19: {
-        'name': 'Cluster 19',
-        'description': 'Education Related',
-        'requirements': [
-            {'subjects': ['english'], 'type': 'specific', 'count': 1},
-            {'subjects': ['mathematics', 'any_group_ii'], 'type': 'specific_or_group', 'count': 1},
-            {'subjects': ['2nd_group_ii'], 'type': 'group', 'count': 1},
-            {'subjects': ['kiswahili', '3rd_group_ii', '2nd_group_iii', 'any_group_iv', 'any_group_v'], 'type': 'specific_or_group', 'count': 1}
-        ]
-    },
-    20: {
-        'name': 'Cluster 20',
-        'description': 'Religious Studies',
-        'requirements': [
-            {'subjects': ['cre', 'ire', 'hre'], 'type': 'specific', 'count': 1},
-            {'subjects': ['english', 'kiswahili'], 'type': 'specific', 'count': 1},
-            {'subjects': ['2nd_group_iii'], 'type': 'group', 'count': 1},
-            {'subjects': ['any_group_ii', 'any_group_iv', 'any_group_v'], 'type': 'group', 'count': 1}
-        ]
-    }
-}
-
-# ===== HELPER FUNCTIONS =====
-
-def normalize_subject_name(subject):
-    return SUBJECT_NAME_MAP.get(subject.lower(), subject.lower())
-
-def get_subject_group(subject):
-    normalized = normalize_subject_name(subject)
-    for group, subjects in SUBJECT_GROUPS.items():
-        if normalized in subjects:
-            return group
-    return None
-
-def get_group_subjects(group_name):
-    return SUBJECT_GROUPS.get(group_name, [])
-
-def get_best_subjects_by_group(grades, group_name, count=1, exclude_subjects=None):
-    if exclude_subjects is None:
-        exclude_subjects = []
-    
-    group_subjects = get_group_subjects(group_name)
-    subject_points = []
-    
-    for subject in group_subjects:
-        if subject in grades and grades[subject]:
-            if subject in exclude_subjects:
-                continue
-            points = GRADE_POINTS.get(grades[subject], 0)
-            subject_points.append((subject, points, grades[subject]))
-    
-    subject_points.sort(key=lambda x: x[1], reverse=True)
-    return subject_points[:count]
-
-def get_aggregate_points(grades):
-    all_points = []
-    for subject, grade in grades.items():
-        if grade:
-            points = GRADE_POINTS.get(grade, 0)
-            all_points.append((subject, points))
-    
-    all_points.sort(key=lambda x: x[1], reverse=True)
-    top_7 = all_points[:7]
-    total_points = sum(p for _, p in top_7)
-    return total_points, top_7
-
-# ===== COMPLETE CLUSTER POINTS CALCULATION - RESTORED =====
-
-def calculate_cluster_points(grades, cluster_id, debug=False):
-    """
-    Calculate cluster points using the formula:
-    Cluster Points = sqrt((x/48) * (y/84)) * 48 - 3
-    
-    Where:
-    x = sum of points in the 4 required cluster subjects (must be unique subjects)
-    y = Aggregate Points (AGP) = sum of the best 7 subjects (can include cluster subjects)
-    48 = maximum points possible in 4 subjects (12 × 4)
-    84 = maximum points possible in 7 subjects (12 × 7)
-    
-    Returns: (points, subjects_used, requirement_failures)
-    """
-    cluster = CLUSTERS.get(cluster_id)
-    if not cluster:
-        if debug:
-            print(f"Cluster {cluster_id} not found")
-        return 0.000, [], ["Cluster not found"]
-    
-    cluster_subjects_points = 0
-    subjects_used = []
-    requirement_failures = []
-    
-    for req_index, requirement in enumerate(cluster['requirements']):
-        req_type = requirement.get('type', 'specific')
-        req_subjects = requirement.get('subjects', [])
-        req_count = requirement.get('count', 1)
-        
-        # Handle special requirements first (Cluster 14 - HAG C+)
-        if req_type == 'special' and cluster_id == 14 and req_index == 0:
-            best_group_iii = get_best_subjects_by_group(grades, 'Group III', 1)
-            
-            if best_group_iii and best_group_iii[0][1] >= GRADE_POINTS.get('C+', 0):
-                subject, points, grade = best_group_iii[0]
-                cluster_subjects_points += points
-                subjects_used.append({
-                    'subject': subject,
-                    'grade': grade,
-                    'points': points,
-                    'requirement': 'HAG C+ (Group III)',
-                    'group': 'Group III',
-                    'requirement_index': req_index + 1
-                })
-            else:
-                requirement_failures.append(f"Requirement 1: No Group III subject with C+ or better")
-                return 0.000, subjects_used, requirement_failures
-            continue
-        
-        found_subjects = []
-        found_points = 0
-        considered_subjects = [s['subject'] for s in subjects_used]
-        
-        # Check specific subjects first
-        if req_type in ['specific', 'specific_or_group']:
-            for subject_option in req_subjects:
-                normalized_option = normalize_subject_name(subject_option)
-                
-                if normalized_option in grades and grades[normalized_option]:
-                    if normalized_option in considered_subjects:
-                        continue
-                    
-                    points = GRADE_POINTS.get(grades[normalized_option], 0)
-                    found_subjects.append({
-                        'subject': normalized_option,
-                        'grade': grades[normalized_option],
-                        'points': points,
-                        'requirement': f"Specific: {subject_option}",
-                        'group': get_subject_group(normalized_option),
-                        'requirement_index': req_index + 1
-                    })
-                    found_points += points
-                    considered_subjects.append(normalized_option)
-                    
-                    if len(found_subjects) >= req_count:
-                        break
-        
-        # If not enough specific subjects found, check group requirements
-        if len(found_subjects) < req_count and req_type in ['group', 'specific_or_group']:
-            for subject_option in req_subjects:
-                if subject_option.startswith('any_group_'):
-                    parts = subject_option.split('_')
-                    if len(parts) >= 3:
-                        group_num = parts[2].upper()
-                        group_name = f'Group {group_num}'
-                        
-                        available = get_best_subjects_by_group(grades, group_name, 
-                                                             req_count - len(found_subjects), 
-                                                             considered_subjects)
-                        
-                        for subject, points, grade in available:
-                            found_subjects.append({
-                                'subject': subject,
-                                'grade': grade,
-                                'points': points,
-                                'requirement': f"Group {group_num}: {subject_option}",
-                                'group': group_name,
-                                'requirement_index': req_index + 1
-                            })
-                            found_points += points
-                            considered_subjects.append(subject)
-                            
-                            if len(found_subjects) >= req_count:
-                                break
-                        if len(found_subjects) >= req_count:
-                            break
-                
-                elif subject_option.startswith('2nd_group_'):
-                    parts = subject_option.split('_')
-                    if len(parts) >= 3:
-                        group_num = parts[2].upper()
-                        group_name = f'Group {group_num}'
-                        
-                        all_in_group = get_best_subjects_by_group(grades, group_name, 10, considered_subjects)
-                        
-                        if len(all_in_group) >= 2:
-                            subject, points, grade = all_in_group[1]
-                            found_subjects.append({
-                                'subject': subject,
-                                'grade': grade,
-                                'points': points,
-                                'requirement': f"2nd Group {group_num}",
-                                'group': group_name,
-                                'requirement_index': req_index + 1
-                            })
-                            found_points += points
-                            considered_subjects.append(subject)
-                        elif len(all_in_group) == 1:
-                            subject, points, grade = all_in_group[0]
-                            found_subjects.append({
-                                'subject': subject,
-                                'grade': grade,
-                                'points': points,
-                                'requirement': f"Only available from Group {group_num}",
-                                'group': group_name,
-                                'requirement_index': req_index + 1
-                            })
-                            found_points += points
-                            considered_subjects.append(subject)
-                
-                elif subject_option.startswith('3rd_group_'):
-                    parts = subject_option.split('_')
-                    if len(parts) >= 3:
-                        group_num = parts[2].upper()
-                        group_name = f'Group {group_num}'
-                        
-                        all_in_group = get_best_subjects_by_group(grades, group_name, 10, considered_subjects)
-                        
-                        if len(all_in_group) >= 3:
-                            subject, points, grade = all_in_group[2]
-                            found_subjects.append({
-                                'subject': subject,
-                                'grade': grade,
-                                'points': points,
-                                'requirement': f"3rd Group {group_num}",
-                                'group': group_name,
-                                'requirement_index': req_index + 1
-                            })
-                            found_points += points
-                            considered_subjects.append(subject)
-                        elif len(all_in_group) == 2:
-                            subject, points, grade = all_in_group[1]
-                            found_subjects.append({
-                                'subject': subject,
-                                'grade': grade,
-                                'points': points,
-                                'requirement': f"2nd best from Group {group_num}",
-                                'group': group_name,
-                                'requirement_index': req_index + 1
-                            })
-                            found_points += points
-                            considered_subjects.append(subject)
-                        elif len(all_in_group) == 1:
-                            subject, points, grade = all_in_group[0]
-                            found_subjects.append({
-                                'subject': subject,
-                                'grade': grade,
-                                'points': points,
-                                'requirement': f"Only available from Group {group_num}",
-                                'group': group_name,
-                                'requirement_index': req_index + 1
-                            })
-                            found_points += points
-                            considered_subjects.append(subject)
-                
-                if len(found_subjects) >= req_count:
-                    break
-        
-        if len(found_subjects) >= req_count:
-            subjects_used.extend(found_subjects)
-            cluster_subjects_points += found_points
-        else:
-            requirement_failures.append(
-                f"Requirement {req_index + 1}: Could not satisfy {req_subjects}"
-            )
-            return 0.000, subjects_used, requirement_failures
-    
-    expected_count = 4
-    if len(subjects_used) != expected_count:
-        requirement_failures.append(f"Wrong number of subjects: {len(subjects_used)} instead of {expected_count}")
-        return 0.000, subjects_used, requirement_failures
-    
-    aggregate_points, top_7_subjects = get_aggregate_points(grades)
-    
-    x = cluster_subjects_points
-    y = aggregate_points
-    
-    if x <= 0 or y <= 0:
-        requirement_failures.append(f"Invalid points calculation: x={x}, y={y}")
-        return 0.000, subjects_used, requirement_failures
-    
-    try:
-        cluster_points = math.sqrt((x / 48.0) * (y / 84.0)) * 48.0
-        cluster_points = min(cluster_points, 48.0)
-        cluster_points_with_deviation = max(0.000, cluster_points - 3.0)
-        cluster_points = round(cluster_points, 3)
-        cluster_points_with_deviation = round(cluster_points_with_deviation, 3)
-        
-        return cluster_points_with_deviation, subjects_used, []
-    except Exception as e:
-        requirement_failures.append(f"Calculation error: {str(e)}")
-        return 0.000, subjects_used, requirement_failures
+# Shared KUCCPS portal subject rules and grade-based estimates
+from kuccps_clusters import SUBJECTS, calculate_all_clusters, get_aggregate_points
 
 def validate_kcse_index(kcse_index):
     pattern = r'^\d{11}/\d{4}$'
@@ -1335,13 +801,12 @@ def calculate():
         data = request.json if request.is_json else request.form.to_dict()
         
         grades = {}
-        subject_fields = [
-            'mathematics', 'english', 'kiswahili', 'physics', 'chemistry', 'biology',
-            'geography', 'history', 'cre', 'ire', 'hre', 'agriculture', 'computer',
-            'arts', 'woodwork', 'metalwork', 'building', 'electronics', 'homescience',
-            'french', 'german', 'arabic', 'kenya_sign_language', 'music', 'business'
-        ]
-        
+        subject_fields = list(SUBJECTS.values())
+        # Accept saved forms from the previous version.
+        if 'mathematics_a' not in data and 'mathematics' in data:
+            data = dict(data)
+            data['mathematics_a'] = data['mathematics']
+
         subjects_with_grades = 0
         for field in subject_fields:
             if field in data:
@@ -1350,18 +815,7 @@ def calculate():
                     grades[field] = str(grade).strip().upper()
                     subjects_with_grades += 1
         
-        results = {}
-        cluster_details = {}
-        
-        for cluster_id in range(1, 21):
-            points, subjects_used, failures = calculate_cluster_points(grades, cluster_id, debug=False)
-            results[f'Cluster {cluster_id}'] = f"{points:.3f}"
-            cluster_details[f'Cluster {cluster_id}'] = {
-                'points': points,
-                'subjects_used': subjects_used,
-                'failures': failures,
-                'description': CLUSTERS[cluster_id]['description']
-            }
+        results, cluster_details = calculate_all_clusters(grades)
         
         aggregate_points, top_7_subjects = get_aggregate_points(grades)
         
@@ -1373,6 +827,8 @@ def calculate():
             'email': session.get('email'),
             'grades': grades,
             'results': results,
+            'cluster_details': cluster_details,
+            'calculation_version': 'portal-18-grade-estimate',
             'aggregate_points': aggregate_points,
             'top_7_subjects': [{'subject': s, 'points': p} for s, p in top_7_subjects],
             'calculated_at': datetime.now()
@@ -1388,9 +844,9 @@ def calculate():
             'top_7_subjects': result_data['top_7_subjects'],
             'result_id': result_id,
             'subjects_count': subjects_with_grades,
-            'formula': 'Cluster Points = √((x/48) × (y/84)) × 48 - 3',
+            'formula': 'Estimated points = √((x/48) × (y/84)) × 48',
             'note': 'x = sum of 4 unique cluster subjects, y = aggregate points (best 7 subjects)',
-            'deviation_note': 'A -3 deviation has been applied to all cluster points',
+            'deviation_note': 'Grade-based estimate; official KUCCPS weights may differ.',
             'warning': 'At least 7 subjects needed for accurate calculation' if subjects_with_grades < 7 else None
         })
         
@@ -1469,13 +925,29 @@ def retrieve_results():
         
         session['user_id'] = payment['user_id']
         session['kcse_index'] = kcse_index
+        grades = dict(latest_result.get('grades', {}))
+        if 'mathematics_a' not in grades and 'mathematics' in grades:
+            grades['mathematics_a'] = grades.pop('mathematics')
+        recalculated = latest_result.get('calculation_version') != 'portal-18-grade-estimate'
+        if recalculated:
+            results, details = calculate_all_clusters(grades)
+            aggregate, top = get_aggregate_points(grades)
+            top_subjects = [{'subject': s, 'points': p} for s, p in top]
+        else:
+            results = latest_result.get('results', {})
+            details = latest_result.get('cluster_details')
+            aggregate = latest_result.get('aggregate_points', 0)
+            top_subjects = latest_result.get('top_7_subjects', [])
         
         return jsonify({
             'success': True,
-            'grades': latest_result.get('grades', {}),
-            'results': latest_result.get('results', {}),
-            'aggregate_points': latest_result.get('aggregate_points', 0),
-            'top_7_subjects': latest_result.get('top_7_subjects', [])
+            'grades': grades,
+            'results': results,
+            'details': details,
+            'recalculated': recalculated,
+            'calculation_version': 'portal-18-grade-estimate',
+            'aggregate_points': aggregate,
+            'top_7_subjects': top_subjects
         })
         
     except Exception as e:

@@ -1139,8 +1139,8 @@
                         <div class="row">
                             <div class="col-md-4">
                                 <div class="form-group">
-                                    <label for="mathematics" class="form-label">Mathematics:</label>
-                                    <select id="mathematics" name="mathematics" class="form-select" required>
+                                    <label for="mathematics_a" class="form-label">Mathematics A:</label>
+                                    <select id="mathematics_a" name="mathematics_a" class="form-select">
                                         <option value="">Select Grade</option>
                                         <option value="A">A (12 points)</option>
                                         <option value="A-">A- (11 points)</option>
@@ -1160,7 +1160,7 @@
                             <div class="col-md-4">
                                 <div class="form-group">
                                     <label for="english" class="form-label">English:</label>
-                                    <select id="english" name="english" class="form-select" required>
+                                    <select id="english" name="english" class="form-select">
                                         <option value="">Select Grade</option>
                                         <option value="A">A (12 points)</option>
                                         <option value="A-">A- (11 points)</option>
@@ -1748,6 +1748,7 @@
                         </div>
                     </div>
                     
+                    <div class="subject-category"><h4 class="category-title">Additional subjects</h4><div class="row"><div class="col-md-4"><div class="form-group"><label for="mathematics_b" class="form-label">Mathematics B:</label><select id="mathematics_b" name="mathematics_b" class="form-select"><option value="">Select Grade</option><option value="A">A (12 points)</option><option value="A-">A- (11 points)</option><option value="B+">B+ (10 points)</option><option value="B">B (9 points)</option><option value="B-">B- (8 points)</option><option value="C+">C+ (7 points)</option><option value="C">C (6 points)</option><option value="C-">C- (5 points)</option><option value="D+">D+ (4 points)</option><option value="D">D (3 points)</option><option value="D-">D- (2 points)</option><option value="E">E (1 points)</option></select></div></div></div></div>
                     <!-- Action Buttons -->
                     <div class="text-center mt-5 mb-4">
                         <button type="submit" class="btn btn-calculate me-3" id="calculateBtn">
@@ -1797,7 +1798,7 @@
                             <div class="col-md-6">
                                 <strong><i class="fas fa-exclamation-triangle me-2"></i>Important Note</strong>
                                 <div class="small mt-2">
-                                    All cluster points have a <strong>-3 deviation</strong> applied as per KUCCPS policy. 
+                                    These are grade-based estimates. Official KUCCPS weights use KNEC performance indices and may differ. 
                                     Click on any cluster card for detailed subject breakdown.
                                 </div>
                             </div>
@@ -2324,7 +2325,7 @@ async function checkPendingActivation() {
     }
 
     // Show cluster details modal
-    function showClusterDetails(clusterId, clusterName, points, subjectsUsed) {
+    function showClusterDetails(clusterId, clusterName, points, subjectsUsed, ruleDetails) {
         const modalTitle = document.getElementById('modalTitle');
         const modalContent = document.getElementById('modalContent');
         
@@ -2334,10 +2335,21 @@ async function checkPendingActivation() {
             <div class="mb-3">
                 <h5>${clusterName}</h5>
                 <p>Cluster Points: <strong>${points}</strong></p>
-                <p class="text-muted">Formula: √((x/48) × (y/84)) × 48 - 3</p>
+                <p class="text-muted">Formula: √((x/48) × (y/84)) × 48</p>
             </div>
         `;
         
+        if (ruleDetails && ruleDetails.slots) {
+            html += '<h6>Cluster subject options</h6><ol>' +
+                ruleDetails.slots.map(slot => '<li>' + slot.join(' / ') + '</li>').join('') +
+                '</ol><p class="text-muted">Each subject can be used only once. Programme-specific minimum grades must be checked separately.</p>';
+            if (ruleDetails.example_entry_grades) {
+                html += '<p><strong>Example programme entry grades</strong><br>' + ruleDetails.example_entry_grades + '</p>';
+            }
+            if (ruleDetails.failures && ruleDetails.failures.length) {
+                html += '<p class="text-warning">' + ruleDetails.failures.join(' ') + '</p>';
+            }
+        }
         if (subjectsUsed && subjectsUsed.length > 0) {
             html += `<h6 class="mb-3"><i class="fas fa-book"></i> Subjects Used:</h6>
             <div class="subject-details">`;
@@ -2440,7 +2452,7 @@ async function checkPendingActivation() {
         // Check if we have results in the expected format
         if (data.results && typeof data.results === 'object') {
             // Format 1: results is an object with Cluster 1, Cluster 2, etc.
-            for (let i = 1; i <= 20; i++) {
+            for (let i = 1; i <= 18; i++) {
                 const clusterKey = `Cluster ${i}`;
                 const pointsValue = data.results[clusterKey];
                 
@@ -2452,6 +2464,7 @@ async function checkPendingActivation() {
                         points: isNaN(points) ? 0 : points,
                         pointsFormatted: isNaN(points) ? '0.000' : points.toFixed(3),
                         description: getClusterDescription(i),
+                        ruleDetails: data.details && data.details[clusterKey] ? data.details[clusterKey] : null,
                         subjectsUsed: data.details && data.details[clusterKey] ? data.details[clusterKey].subjects_used : []
                     });
                 } else {
@@ -2468,7 +2481,7 @@ async function checkPendingActivation() {
             }
         } else {
             // If no results object, create empty clusters
-            for (let i = 1; i <= 20; i++) {
+            for (let i = 1; i <= 18; i++) {
                 clusters.push({
                     id: i,
                     name: `Cluster ${i}`,
@@ -2498,7 +2511,8 @@ async function checkPendingActivation() {
                     cluster.id,
                     cluster.name,
                     cluster.pointsFormatted,
-                    cluster.subjectsUsed
+                    cluster.subjectsUsed,
+                    cluster.ruleDetails
                 );
             };
             
@@ -2528,7 +2542,8 @@ async function checkPendingActivation() {
                         cluster.id,
                         cluster.name,
                         cluster.pointsFormatted,
-                        cluster.subjectsUsed
+                        cluster.subjectsUsed,
+                    cluster.ruleDetails
                     );
                 };
                 
@@ -2559,26 +2574,15 @@ async function checkPendingActivation() {
     // Helper function to get cluster description
     function getClusterDescription(clusterId) {
         const descriptions = {
-            1: 'Law',
-            2: 'Business and Hospitality',
-            3: 'Social Sciences & Arts',
-            4: 'Geosciences',
-            5: 'Engineering, Technology',
-            6: 'Architecture, Building',
-            7: 'Computing, IT',
-            8: 'Agribusiness',
-            9: 'General Sciences',
-            10: 'Actuarial Science',
-            11: 'Interior Design',
-            12: 'Sport Science',
-            13: 'Medicine',
-            14: 'History',
-            15: 'Agriculture',
-            16: 'Geography Focus',
-            17: 'French & German',
-            18: 'Music & Arts',
-            19: 'Education Related',
-            20: 'Religious Studies'
+            1: 'Law', 2: 'Business, Hospitality and Tourism',
+            3: 'Communication, Media and Languages', 4: 'Geosciences',
+            5: 'Engineering and Energy', 6: 'Architecture and Construction',
+            7: 'Computing and Information Technology', 8: 'Agricultural Economics and Agribusiness',
+            9: 'General and Biological Sciences', 10: 'Mathematics, Statistics and Actuarial Science',
+            11: 'Fashion, Textile and Interior Design', 12: 'Sports Science',
+            13: 'Medicine and Health Sciences', 14: 'History, Archaeology and Geography',
+            15: 'Agriculture, Food and Environment', 16: 'Music',
+            17: 'Education', 18: 'Religious Studies and Theology'
         };
         return descriptions[clusterId] || `Cluster ${clusterId}`;
     }
@@ -2819,11 +2823,8 @@ async function checkPendingActivation() {
             }
         });
         
-        // Check if at least Mathematics and English are filled
-        if (!grades.mathematics || !grades.english) {
-            showNotification('Please enter grades for at least Mathematics and English.', 'warning');
-            return;
-        }
+        // Validate the number of subjects below
+
         
         // Check at least 7 subjects total
         const subjectCount = Object.keys(grades).length;
@@ -2882,7 +2883,9 @@ async function checkPendingActivation() {
                 displayResults(data, userData);
                 
                 // Show success message
-                showNotification(`Results retrieved for ${data.kcse_index}`, 'success');
+                showNotification(data.recalculated
+                    ? 'Saved grades recalculated using the updated 18-cluster rules.'
+                    : `Results retrieved for ${data.kcse_index}`, 'success');
                 
                 // Show results section
                 document.getElementById('resultsSection').style.display = 'block';
