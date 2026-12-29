@@ -28,6 +28,7 @@ import threading
 import smtplib
 import ssl
 import mimetypes
+from html import escape as html_escape
 from bson.binary import Binary
 from email.message import EmailMessage
 
@@ -177,6 +178,7 @@ MPESA_CONFIG = {
     'callback_url': os.getenv('MPESA_CALLBACK_URL'),
     'environment': os.getenv('MPESA_ENVIRONMENT', 'production')
 }
+
 
 # Payment settings
 PAYMENT_AMOUNT = int(os.getenv('PAYMENT_AMOUNT', 100))
@@ -942,6 +944,13 @@ def calculate():
         }
         
         results_collection.insert_one(result_data)
+        email_sent = False
+        try:
+            recipient = user.get('email') or session.get('email')
+            if recipient:
+                email_sent = send_calculation_email(recipient, result_data)
+        except Exception:
+            logger.exception('Could not email the calculated cluster results')
         
         return jsonify({
             'success': True,
@@ -957,6 +966,7 @@ def calculate():
             'formula': 'Estimated points = max(0, √((x/48) × (y/84)) × 48 − 3)',
             'note': 'x = sum of 4 unique cluster subjects, y = aggregate points (best 7 subjects)',
             'deviation_note': 'The minus-three adjustment is a provisional estimate. Official KUCCPS weights may differ.',
+            'email_sent': email_sent,
             'warning': 'At least 7 subjects needed for accurate calculation' if subjects_with_grades < 7 else None
         })
         
@@ -1426,8 +1436,9 @@ def report_payment_issue():
 
         # A verified completed M-Pesa transaction needs no screenshot.
         screenshot_file = request.files.get('screenshot')
-        if verified_payment is None and (not screenshot_file or screenshot_file.filename == ''):
-            return jsonify({'success': False, 'error': 'No matching completed payment was found. Attach an M-Pesa screenshot for review.'}), 400
+        has_screenshot = bool(screenshot_file and screenshot_file.filename)
+        if verified_payment is None and not has_screenshot and not mpesa_status_is_configured():
+            return jsonify({'success': False, 'error': 'Automatic M-Pesa checking is unavailable. Attach a payment screenshot for staff review.'}), 400
         if screenshot_file and screenshot_file.filename and not allowed_file(screenshot_file.filename):
             return jsonify({'success': False, 'error': 'Only image files (PNG, JPG, JPEG) are allowed'}), 400
         
@@ -1438,16 +1449,18 @@ def report_payment_issue():
                 {'email': email},
                 {'mpesa_receipt': mpesa_receipt}
             ],
-            'status': {'$in': ['pending', 'approved', 'auto_resolved']}
+            'status': {'$in': ['pending', 'checking', 'approved', 'auto_resolved']}
         })
         
         if existing_request:
-            if existing_request['status'] == 'pending':
+            if existing_request['status'] in ('pending', 'checking'):
                 return jsonify({
-                    'success': False, 
-                    'error': 'You already have a report in progress.',
-                    'issue_id': existing_request.get('issue_id')
-                }), 400
+                    'success': True,
+                    'status': existing_request.get('status'),
+                    'message': 'Your payment report is already being processed.',
+                    'issue_id': existing_request.get('issue_id'),
+                    'email_sent': False
+                })
             elif existing_request['status'] in ('approved', 'auto_resolved'):
                 return jsonify({
                     'success': False,
@@ -1458,7 +1471,7 @@ def report_payment_issue():
         filepath = None
         screenshot_data = None
         screenshot_mime = None
-        if verified_payment is None:
+        if verified_payment is None and has_screenshot:
             safe_name = secure_filename(screenshot_file.filename)
             filename = secure_filename(f"{kcse_index}_{int(time.time())}_{safe_name}")
             screenshot_bytes = screenshot_file.read()
@@ -1478,7 +1491,7 @@ def report_payment_issue():
             'screenshot_filename': filename,
             'screenshot_data': screenshot_data,
             'screenshot_mime': screenshot_mime,
-            'status': 'auto_resolved' if verified_payment else 'pending',
+            'status': 'auto_resolved' if verified_payment else ('checking' if mpesa_status_is_configured() else 'pending'),
             'reported_at': datetime.now(),
             'resolved_at': datetime.now() if verified_payment else None,
             'resolution_source': 'verified_completed_mpesa_transaction' if verified_payment else None,
@@ -1508,11 +1521,32 @@ def report_payment_issue():
                 'user_id': verified_payment['user_id'], 'email_sent': email_sent
             })
         
+        status = 'pending'
+        if mpesa_status_is_configured():
+            try:
+                status_query = request_mpesa_transaction_status(mpesa_receipt, issue_id)
+                if status_query.get('accepted'):
+                    status = 'checking'
+                    payment_issues_collection.update_one({'issue_id': issue_id}, {'$set': {
+                        'status_check_conversation_id': status_query.get('conversation_id'),
+                        'status_check_originator_conversation_id': status_query.get('originator_conversation_id'),
+                        'status_check_submitted_at': datetime.now()
+                    }})
+                else:
+                    payment_issues_collection.update_one({'issue_id': issue_id}, {'$set': {
+                        'status': 'pending', 'status_check_error': status_query.get('error')
+                    }})
+            except Exception as status_error:
+                logger.exception('Could not submit M-Pesa transaction status query')
+                payment_issues_collection.update_one({'issue_id': issue_id}, {'$set': {
+                    'status': 'pending', 'status_check_error': str(status_error)[:300]
+                }})
         email_sent = send_confirmation_email(email, kcse_index, issue_id)
         return jsonify({
             'success': True,
-            'status': 'pending',
-            'message': 'Your report is saved for staff review. You can check its status using this confirmation.',
+            'status': status,
+            'message': ('Safaricom is checking the M-Pesa receipt. You can check this report for the result.'
+                        if status == 'checking' else 'Your report is saved for staff review. You can check this report for updates.'),
             'issue_id': issue_id,
             'email_sent': email_sent
         })
@@ -1650,6 +1684,7 @@ def admin_approve_payment_issue(issue_id):
                 {'$set': {
                     'status': 'approved',
                     'approved_at': datetime.now(),
+                    'resolved_user_id': user_id,
                     'admin_notes': admin_notes,
                     'approved_by': session.get('admin_user', 'admin')
                 }}
@@ -1773,7 +1808,20 @@ def public_payment_issue_status(issue_id):
     issue = payment_issues_collection.find_one({'issue_id': issue_id})
     if not issue:
         return jsonify({'success': False, 'error': 'Report not found'}), 404
+    can_calculate = False
+    if issue.get('status') in ('auto_resolved', 'approved'):
+        resolved_user = None
+        if issue.get('resolved_user_id'):
+            resolved_user = users_collection.find_one({'user_id': issue['resolved_user_id']})
+        if not resolved_user:
+            resolved_user = users_collection.find_one({'kcse_index': issue.get('kcse_index'), 'payment_status': 'completed'})
+        if resolved_user:
+            session['user_id'] = resolved_user['user_id']
+            session['kcse_index'] = resolved_user.get('kcse_index')
+            session['email'] = resolved_user.get('email') or issue.get('email')
+            can_calculate = True
     statuses = {
+        'checking': 'Safaricom is checking the M-Pesa receipt. This usually takes a short time.',
         'pending': 'Your report is waiting for staff review.',
         'auto_resolved': 'Your completed payment was matched and your account is active.',
         'approved': 'Your report was approved and your account is active.',
@@ -1782,10 +1830,35 @@ def public_payment_issue_status(issue_id):
     return jsonify({
         'success': True,
         'status': issue.get('status'),
-        'message': statuses.get(issue.get('status'), 'Your report is being processed.')
+        'message': statuses.get(issue.get('status'), 'Your report is being processed.'),
+        'can_calculate': can_calculate
     })
 
 def send_issue_email(recipient, subject, body):
+    brevo_key = os.getenv('BREVO_API_KEY')
+    brevo_sender_email = os.getenv('BREVO_SENDER_EMAIL')
+    brevo_sender_name = os.getenv('BREVO_SENDER_NAME', 'KUCCPS Cluster Points Calculator')
+    if brevo_key and brevo_sender_email:
+        try:
+            response = requests.post(
+                'https://api.brevo.com/v3/smtp/email',
+                headers={'api-key': brevo_key, 'accept': 'application/json', 'content-type': 'application/json'},
+                json={
+                    'sender': {'name': brevo_sender_name, 'email': brevo_sender_email},
+                    'to': [{'email': recipient}], 'subject': subject,
+                    'textContent': body,
+                    'htmlContent': '<div style="font-family:Arial,sans-serif;line-height:1.6;color:#17212b">'
+                                   f'<h2 style="color:#8f1720">{html_escape(subject)}</h2>'
+                                   f'<p>{html_escape(body).replace(chr(10), "<br>")}</p>'
+                                   '<p>KUCCPS Cluster Points Calculator</p></div>'
+                },
+                timeout=15
+            )
+            response.raise_for_status()
+            return True
+        except Exception:
+            logger.exception('Brevo email delivery failed; checking SMTP fallback')
+
     host = os.getenv('SMTP_HOST')
     sender = os.getenv('SMTP_FROM') or os.getenv('SMTP_USERNAME')
     username = os.getenv('SMTP_USERNAME')
@@ -1814,6 +1887,73 @@ def send_issue_email(recipient, subject, body):
     except Exception:
         logger.exception('Could not send payment issue email')
         return False
+
+def send_calculation_email(recipient, result_data):
+    results = result_data.get('results') or {}
+    lines = [
+        f"Your cluster point estimate is ready for KCSE index {result_data.get('kcse_index') or 'your account'}.",
+        f"Aggregate points (AGP): {result_data.get('aggregate_points', 0)} / 84",
+        '', 'Cluster estimates:'
+    ]
+    for cluster_id in sorted(results, key=lambda value: int(value) if str(value).isdigit() else 999):
+        cluster = results[cluster_id]
+        if isinstance(cluster, dict):
+            points = cluster.get('points', cluster.get('cluster_points', 0))
+            name = cluster.get('name') or f'Cluster {cluster_id}'
+        else:
+            points = cluster
+            name = f'Cluster {cluster_id}'
+        try:
+            lines.append(f'{name}: {float(points):.3f}')
+        except (TypeError, ValueError):
+            lines.append(f'{name}: {points}')
+    lines += ['', 'These are estimates. Check the KUCCPS student portal for your official cluster weights.']
+    body = '\n'.join(lines)
+    subject = 'Your KCSE cluster point results'
+    brevo_key = os.getenv('BREVO_API_KEY')
+    sender_email = os.getenv('BREVO_SENDER_EMAIL')
+    sender_name = os.getenv('BREVO_SENDER_NAME', 'KUCCPS Cluster Points Calculator')
+    if brevo_key and sender_email:
+        rows = []
+        for cluster_id in sorted(results, key=lambda value: int(value) if str(value).isdigit() else 999):
+            cluster = results[cluster_id]
+            if isinstance(cluster, dict):
+                points = cluster.get('points', cluster.get('cluster_points', 0))
+                name = cluster.get('name') or f'Cluster {cluster_id}'
+            else:
+                points, name = cluster, f'Cluster {cluster_id}'
+            try:
+                rendered_points = f'{float(points):.3f}'
+            except (TypeError, ValueError):
+                rendered_points = str(points)
+            rows.append(f'<tr><td style="padding:8px;border-bottom:1px solid #e5e7eb">{html_escape(str(name))}</td>'
+                        f'<td style="padding:8px;border-bottom:1px solid #e5e7eb;text-align:right"><strong>{html_escape(rendered_points)}</strong></td></tr>')
+        html_body = (
+            '<div style="font-family:Arial,sans-serif;max-width:640px;margin:auto;color:#17212b;line-height:1.55">'
+            '<div style="background:#8f1720;color:white;padding:22px;border-radius:12px 12px 0 0">'
+            '<h1 style="margin:0;font-size:22px">Your cluster estimates are ready</h1></div>'
+            f'<div style="padding:22px;border:1px solid #e5e7eb;border-radius:0 0 12px 12px">'
+            f'<p>KCSE index: <strong>{html_escape(str(result_data.get("kcse_index") or ""))}</strong></p>'
+            f'<p>Aggregate points (AGP): <strong>{html_escape(str(result_data.get("aggregate_points", 0)))}/84</strong></p>'
+            '<table style="width:100%;border-collapse:collapse"><thead><tr><th style="text-align:left;padding:8px">Cluster</th>'
+            '<th style="text-align:right;padding:8px">Estimated points</th></tr></thead><tbody>' + ''.join(rows) + '</tbody></table>'
+            '<p style="margin-top:18px;color:#52606d">These are estimates. Check the KUCCPS student portal for your official cluster weights.</p>'
+            '<p>KUCCPS Cluster Points Calculator</p></div></div>'
+        )
+        try:
+            response = requests.post(
+                'https://api.brevo.com/v3/smtp/email',
+                headers={'api-key': brevo_key, 'accept': 'application/json', 'content-type': 'application/json'},
+                json={'sender': {'name': sender_name, 'email': sender_email},
+                      'to': [{'email': recipient}], 'subject': subject,
+                      'textContent': body, 'htmlContent': html_body},
+                timeout=15
+            )
+            response.raise_for_status()
+            return True
+        except Exception:
+            logger.exception('Brevo could not deliver cluster results')
+    return send_issue_email(recipient, subject, body)
 
 def send_confirmation_email(email, kcse_index, issue_id):
     status_url = request.url_root.rstrip('/') + url_for('public_payment_issue_status', issue_id=issue_id)

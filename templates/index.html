@@ -821,6 +821,24 @@
         :where(a, button, input, select, textarea, [tabindex]):focus-visible { outline: 3px solid var(--kuccps-ring) !important; outline-offset: 3px; }
         .skip-link { position: fixed; left: 1rem; top: .75rem; z-index: 2000; padding: .7rem 1rem; color: #fff; background: var(--kuccps-red-deep); border-radius: 8px; transform: translateY(-160%); }
         .skip-link:focus { transform: translateY(0); }
+        .subject-group { padding: 0; overflow: hidden; transition: box-shadow .2s ease, border-color .2s ease; }
+        .subject-group[open] { border-color: #cda2a5; box-shadow: 0 8px 22px rgba(23,33,43,.07); }
+        .subject-group > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: .65rem; min-height: 58px; padding: .85rem 1.1rem; margin: 0; border: 0; }
+        .subject-group > summary::-webkit-details-marker { display: none; }
+        .subject-group > summary::after { content: '+'; margin-left: auto; color: var(--kuccps-red); font-size: 1.45rem; font-weight: 500; line-height: 1; }
+        .subject-group[open] > summary::after { content: '−'; }
+        .subject-group-fields { padding: 0 1.1rem 1.1rem; }
+        .subject-count { flex: 0 0 auto; margin-left: auto; padding: .2rem .55rem; border-radius: 99px; background: #f1f3f5; color: #52606d; font-size: .75rem; font-weight: 650; }
+        .subject-group > summary .subject-count { margin-left: .25rem; }
+        .subject-group > summary::after { margin-left: .25rem; }
+        .cluster-ticker { display: flex; align-items: center; gap: .8rem; overflow: hidden; min-height: 46px; margin: .25rem 0 1.5rem; padding: 0 .85rem; border: 1px solid #eed7d9; border-radius: 11px; background: #fff8f8; color: #71131a; }
+        .cluster-ticker-label { flex: 0 0 auto; display: inline-flex; align-items: center; gap: .45rem; font-size: .77rem; font-weight: 750; white-space: nowrap; }
+        .ticker-window { min-width: 0; flex: 1; overflow: hidden; mask-image: linear-gradient(90deg, transparent, #000 3%, #000 97%, transparent); }
+        .ticker-track { display: flex; width: max-content; animation: cluster-ticker-scroll 30s linear infinite; will-change: transform; }
+        .ticker-track span { flex: 0 0 auto; padding-right: 2rem; font-size: .84rem; font-weight: 600; white-space: nowrap; }
+        .ticker-toggle { flex: 0 0 auto; min-width: 38px; min-height: 36px; padding: .3rem .5rem; border: 1px solid #d8b8bb; border-radius: 8px; color: #71131a; background: white; }
+        @keyframes cluster-ticker-scroll { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+        @media (prefers-reduced-motion: reduce) { .ticker-track { animation: none; } }
         @media (max-width: 767.98px) {
             .container { width: min(100% - 1rem, 100%); padding-left: .25rem; padding-right: .25rem; }
             .card { border-radius: 14px; }
@@ -1261,6 +1279,13 @@
                 <!-- Grades Form -->
                 <form id="gradesForm">
                     <h3 class="mb-4"><i class="fas fa-book-open" style="color: var(--kuccps-red);"></i> Step 1: Enter KCSE Grades</h3>
+                    <div class="cluster-ticker" role="group" aria-label="Moving calculator highlights">
+                        <span class="cluster-ticker-label"><i class="fas fa-sparkles" aria-hidden="true"></i> STUDENT TOOLKIT</span>
+                        <div class="ticker-window" aria-hidden="true">
+                            <div class="ticker-track"><span>KCSE CLUSTER POINTS CALCULATOR&nbsp; • &nbsp;18 SUBJECT CLUSTERS&nbsp; • &nbsp;SCIENCES&nbsp; • &nbsp;HUMANITIES&nbsp; • &nbsp;TECHNICAL SUBJECTS&nbsp; • &nbsp;ESTIMATE YOUR OPTIONS&nbsp; • &nbsp;</span><span>KCSE CLUSTER POINTS CALCULATOR&nbsp; • &nbsp;18 SUBJECT CLUSTERS&nbsp; • &nbsp;SCIENCES&nbsp; • &nbsp;HUMANITIES&nbsp; • &nbsp;TECHNICAL SUBJECTS&nbsp; • &nbsp;ESTIMATE YOUR OPTIONS&nbsp; • &nbsp;</span></div>
+                        </div>
+                        <button type="button" class="ticker-toggle" id="tickerToggle" aria-label="Pause scrolling highlights" aria-pressed="false"><i class="fas fa-pause" aria-hidden="true"></i></button>
+                    </div>
                     <div class="alert alert-light border mb-4">
                         <p class="mb-2">Enter grades for the subjects you sat. Leave the rest blank. You need at least seven grades for an estimate.</p>
                         <div class="mb-3">
@@ -2049,12 +2074,66 @@
     </main>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
     <script>
+    // Keep grade entry compact: show one subject group at a time.
+    document.querySelectorAll('#gradesForm > .subject-category').forEach((category, index) => {
+        const heading = category.querySelector('.category-title');
+        if (!heading) return;
+        const selects = Array.from(category.querySelectorAll('select'));
+        const group = document.createElement('details');
+        group.className = 'subject-category subject-group';
+        group.open = index === 0;
+        const summary = document.createElement('summary');
+        summary.className = 'category-title';
+        while (heading.firstChild) summary.appendChild(heading.firstChild);
+        heading.remove();
+        const count = document.createElement('span');
+        count.className = 'subject-count';
+        count.setAttribute('aria-live', 'polite');
+        summary.appendChild(count);
+        const fields = document.createElement('div');
+        fields.className = 'subject-group-fields';
+        while (category.firstChild) fields.appendChild(category.firstChild);
+        group.append(summary, fields);
+        category.replaceWith(group);
+        const updateCount = () => {
+            const selected = selects.filter(select => select.value).length;
+            count.textContent = `${selected} of ${selects.length} entered`;
+        };
+        selects.forEach(select => select.addEventListener('change', updateCount));
+        updateCount();
+        group.addEventListener('toggle', () => {
+            if (group.open) document.querySelectorAll('#gradesForm .subject-group[open]').forEach(other => {
+                if (other !== group) other.open = false;
+            });
+        });
+    });
+
+    const tickerTrack = document.querySelector('.ticker-track');
+    const tickerToggle = document.getElementById('tickerToggle');
+    if (tickerTrack && tickerToggle) {
+        const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+        const syncTickerControl = () => {
+            const paused = reducedMotion.matches || tickerTrack.style.animationPlayState === 'paused';
+            tickerToggle.setAttribute('aria-pressed', String(paused));
+            tickerToggle.setAttribute('aria-label', paused ? 'Play scrolling highlights' : 'Pause scrolling highlights');
+            tickerToggle.innerHTML = `<i class="fas ${paused ? 'fa-play' : 'fa-pause'}" aria-hidden="true"></i>`;
+            tickerToggle.disabled = reducedMotion.matches;
+        };
+        tickerToggle.addEventListener('click', () => {
+            tickerTrack.style.animationPlayState = tickerTrack.style.animationPlayState === 'paused' ? 'running' : 'paused';
+            syncTickerControl();
+        });
+        reducedMotion.addEventListener?.('change', syncTickerControl);
+        syncTickerControl();
+    }
+
     // Global variables
     let paymentCheckInterval = null;
     let checkoutRequestId = null;
     let userData = null;
     let hasPaid = false;
     let currentGrades = null;
+    let issueStatusInterval = null;
     let manualPaymentData = {
         hasManualPayment: false,
         user_id: null,
@@ -2161,6 +2240,8 @@ document.getElementById('paymentIssueForm').addEventListener('submit', async fun
                 else showNotification(data.message, 'success');
             } else {
                 window.currentPaymentIssueId = data.issue_id;
+                window.currentPaymentIssueDetails = {kcse_index: document.getElementById('issue_kcse_index').value, email: document.getElementById('issue_email').value};
+                window.issueResultResumed = false;
                 document.getElementById('issueSuccessTitle').textContent = 'Your payment report is in review';
                 document.getElementById('issueSuccessMessage').textContent = data.message;
                 document.getElementById('issueStatusWrap').hidden = false;
@@ -2168,6 +2249,9 @@ document.getElementById('paymentIssueForm').addEventListener('submit', async fun
                 document.getElementById('issueEmailNote').hidden = !data.email_sent;
                 const successModal = new bootstrap.Modal(document.getElementById('issueSuccessModal'));
                 successModal.show();
+                checkPaymentIssueStatus();
+                if (issueStatusInterval) clearInterval(issueStatusInterval);
+                issueStatusInterval = setInterval(checkPaymentIssueStatus, 15000);
             }
             
             // Clear form
@@ -2195,6 +2279,15 @@ async function checkPaymentIssueStatus() {
         if (!response.ok || !data.success) throw new Error(data.error || 'Could not check report status.');
         document.getElementById('issueStatusText').textContent = data.status;
         document.getElementById('issueSuccessMessage').textContent = data.message;
+        if (data.can_calculate && !window.issueResultResumed) {
+            window.issueResultResumed = true;
+            if (issueStatusInterval) clearInterval(issueStatusInterval);
+            userData = {...(window.currentPaymentIssueDetails || {}), payment_method: 'mpesa'};
+            if (sessionStorage.getItem('grades')) {
+                bootstrap.Modal.getInstance(document.getElementById('issueSuccessModal'))?.hide();
+                await calculatePointsAfterPayment();
+            }
+        }
         if (data.status === 'approved' || data.status === 'auto_resolved') {
             document.getElementById('issueSuccessTitle').textContent = 'Payment verified';
             document.getElementById('checkIssueStatusBtn').hidden = true;
@@ -2516,7 +2609,7 @@ async function checkPendingActivation() {
                 const message = paymentMethod === 'manual' 
                     ? `Results calculated for ${userData.kcse_index} (Manual Payment)` 
                     : `Results calculated for ${userData.kcse_index}`;
-                showNotification(message, 'success');
+                showNotification(message + (data.email_sent ? ' Results were emailed to your account.' : ''), 'success');
                 
                 // Update step indicator
                 updateStepIndicator(4);
