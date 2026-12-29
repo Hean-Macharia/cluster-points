@@ -1,4 +1,4 @@
-from flask import Flask, render_template, request, jsonify, send_from_directory, session, send_file, redirect, Response
+from flask import Flask, render_template, request, jsonify, send_from_directory, session, send_file, redirect, Response, url_for
 from datetime import datetime, timedelta
 import math
 import json
@@ -25,6 +25,11 @@ import time
 import logging
 import traceback
 import threading
+import smtplib
+import ssl
+import mimetypes
+from bson.binary import Binary
+from email.message import EmailMessage
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -103,26 +108,52 @@ def process_unmatched_callbacks():
                         if checkout_id:
                             payment = payments_collection.find_one({'mpesa_request_id': checkout_id})
                         if payment:
-                            result_code = callback.get('result_code', 0)
-                            result_desc = callback.get('result_desc', 'Success')
-                            if result_code == 0:
+                            result_code = callback.get('result_code')
+                            result_desc = callback.get('result_desc', 'Payment result received')
+                            callback_data = callback.get('full_data') or {}
+                            stk_callback = callback_data.get('Body', {}).get('stkCallback', callback_data.get('stkCallback', {}))
+                            metadata = stk_callback.get('CallbackMetadata') or {}
+                            items = metadata.get('Item', []) if isinstance(metadata, dict) else []
+                            payment_details = {item.get('Name'): item.get('Value') for item in items
+                                               if isinstance(item, dict) and item.get('Name')}
+                            if str(result_code) == '0' and payment_details.get('MpesaReceiptNumber'):
                                 payments_collection.update_one(
                                     {'_id': payment['_id']},
                                     {'$set': {
                                         'status': 'completed',
-                                        'mpesa_receipt': 'RETRY_' + str(int(time.time())),
+                                        'mpesa_receipt': payment_details['MpesaReceiptNumber'],
+                                        'amount': payment_details.get('Amount', payment.get('amount', PAYMENT_AMOUNT)),
+                                        'transaction_date': str(payment_details.get('TransactionDate', '')),
+                                        'phone_number': str(payment_details.get('PhoneNumber', payment.get('phone_number', ''))),
+                                        'result_code': 0,
                                         'result_desc': result_desc,
-                                        'callback_received_at': datetime.now()
+                                        'callback_received_at': callback.get('received_at', datetime.now())
                                     }}
                                 )
                                 users_collection.update_one(
                                     {'user_id': payment['user_id']},
                                     {'$set': {
                                         'payment_status': 'completed',
-                                        'payment_date': datetime.now()
+                                        'payment_date': datetime.now(),
+                                        'payment_receipt': payment_details['MpesaReceiptNumber']
                                     }}
                                 )
                                 print(f"✅ Successfully processed unmatched callback for {payment['user_id']}")
+                                db.unmatched_callbacks.update_one(
+                                    {'_id': callback['_id']},
+                                    {'$set': {'status': 'processed', 'processed_at': datetime.now()}}
+                                )
+                            elif str(result_code) == '0':
+                                db.unmatched_callbacks.update_one(
+                                    {'_id': callback['_id']},
+                                    {'$set': {'status': 'needs_receipt', 'review_note': 'Successful callback had no M-Pesa receipt metadata.'}}
+                                )
+                            else:
+                                payments_collection.update_one(
+                                    {'_id': payment['_id']},
+                                    {'$set': {'status': 'failed', 'result_code': result_code,
+                                              'result_desc': result_desc, 'updated_at': datetime.now()}}
+                                )
                                 db.unmatched_callbacks.update_one(
                                     {'_id': callback['_id']},
                                     {'$set': {'status': 'processed', 'processed_at': datetime.now()}}
@@ -152,8 +183,8 @@ PAYMENT_AMOUNT = int(os.getenv('PAYMENT_AMOUNT', 100))
 PAYMENT_PURPOSE = os.getenv('PAYMENT_PURPOSE', 'KCSE Cluster Points Calculation')
 
 # Shared KUCCPS portal subject rules and grade-based estimates
-from kuccps_clusters import (SUBJECTS, CALCULATION_VERSION, ESTIMATE_ADJUSTMENT,
-                             calculate_all_clusters, get_aggregate_points)
+from kuccps_clusters import (SUBJECTS, CLUSTERS, CALCULATION_VERSION, ESTIMATE_ADJUSTMENT,
+                             EXAMPLE_ENTRY_GRADES, calculate_all_clusters, get_aggregate_points)
 
 def validate_kcse_index(kcse_index):
     pattern = r'^\d{11}/\d{4}$'
@@ -378,6 +409,25 @@ def process_callback_data(raw_data, request_path):
             transaction_date = str(payment_details.get('TransactionDate', ''))
             phone = str(payment_details.get('PhoneNumber', ''))
             amount = payment_details.get('Amount', PAYMENT_AMOUNT)
+
+            if not receipt:
+                payments_collection.update_one(
+                    {'_id': payment_record['_id']},
+                    {'$set': {
+                        'status': 'needs_receipt', 'result_code': result_code,
+                        'result_desc': result_desc, 'callback_received_at': datetime.now(),
+                        'updated_at': datetime.now()
+                    }}
+                )
+                if db is not None:
+                    db.unmatched_callbacks.insert_one({
+                        'callback_id': callback_id, 'checkout_request_id': checkout_id,
+                        'merchant_request_id': merchant_id, 'result_code': result_code,
+                        'result_desc': result_desc, 'full_data': data,
+                        'raw_data': raw_data[:1000], 'received_at': datetime.now(),
+                        'status': 'unmatched', 'review_note': 'Successful callback omitted receipt metadata.'
+                    })
+                return None
             
             print(f"💰 Payment Details:")
             print(f"  Receipt: {receipt}")
@@ -517,7 +567,55 @@ def lipa_na_mpesa_callback():
 
 @app.route('/')
 def index():
-    return render_template('index.html')
+    guide_links = []
+    for cluster_id, cluster in CLUSTERS.items():
+        slug = re.sub(r'[^a-z0-9]+', '-', cluster['description'].lower()).strip('-')
+        guide_links.append({'id': cluster_id, 'name': cluster['description'],
+                            'url': f'/guides/kuccps-cluster-{cluster_id}-{slug}'})
+    return render_template('index.html', guide_links=guide_links)
+
+@app.route('/guides/kuccps-cluster-<int:cluster_id>-<slug>')
+def cluster_guide(cluster_id, slug):
+    cluster = CLUSTERS.get(cluster_id)
+    if not cluster:
+        return Response('Cluster guide not found', status=404, mimetype='text/plain')
+    expected_slug = re.sub(r'[^a-z0-9]+', '-', cluster['description'].lower()).strip('-')
+    if slug != expected_slug:
+        return redirect(url_for('cluster_guide', cluster_id=cluster_id, slug=expected_slug), code=301)
+    subject_labels = {
+        'ENG': 'English', 'KIS': 'Kiswahili', 'KSL': 'Kenya Sign Language',
+        'MATA': 'Mathematics A', 'MATB': 'Mathematics B', 'BIO': 'Biology',
+        'PHY': 'Physics', 'CHE': 'Chemistry', 'GSC': 'General Science',
+        'HAG': 'History', 'GEO': 'Geography', 'CRE': 'CRE', 'IRE': 'IRE',
+        'HRE': 'HRE', 'HSC': 'Home Science', 'ARD': 'Art and Design',
+        'AGR': 'Agriculture', 'WW': 'Woodwork', 'MW': 'Metalwork',
+        'BC': 'Building Construction', 'PM': 'Power Mechanics',
+        'ECT': 'Electricity and Electronics', 'DRD': 'Drawing and Design',
+        'AVT': 'Aviation', 'CMP': 'Computer Studies', 'FRE': 'French',
+        'GER': 'German', 'ARB': 'Arabic', 'MUC': 'Music', 'BST': 'Business Studies'
+    }
+    slots = [[{'code': code, 'label': subject_labels.get(code, code)} for code in slot]
+             for slot in cluster['slots']]
+    return render_template(
+        'cluster_guide.html', cluster_id=cluster_id, cluster=cluster, slots=slots,
+        slug=expected_slug, entry_grades=EXAMPLE_ENTRY_GRADES[cluster_id],
+        canonical=request.url_root.rstrip('/') + request.path
+    )
+
+@app.route('/sitemap.xml')
+def sitemap():
+    pages = [request.url_root.rstrip('/') + '/']
+    for cluster_id, cluster in CLUSTERS.items():
+        slug = re.sub(r'[^a-z0-9]+', '-', cluster['description'].lower()).strip('-')
+        pages.append(request.url_root.rstrip('/') + f'/guides/kuccps-cluster-{cluster_id}-{slug}')
+    xml = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + ''.join(
+        f'<url><loc>{url}</loc></url>' for url in pages) + '</urlset>'
+    return Response(xml, mimetype='application/xml')
+
+@app.route('/robots.txt')
+def robots():
+    return Response('User-agent: *\nAllow: /\nDisallow: /admin/\nSitemap: ' +
+                    request.url_root.rstrip('/') + '/sitemap.xml\n', mimetype='text/plain')
 
 @app.route('/static/<path:filename>')
 def serve_static(filename):
@@ -1036,9 +1134,11 @@ def admin_stats():
         
         # Get pending payment issues count
         pending_issues = 0
+        auto_resolved_issues = 0
         try:
             if db is not None and hasattr(payment_issues_collection, 'count_documents'):
                 pending_issues = payment_issues_collection.count_documents({'status': 'pending'})
+                auto_resolved_issues = payment_issues_collection.count_documents({'status': 'auto_resolved'})
         except:
             pass
         
@@ -1076,6 +1176,7 @@ def admin_stats():
                 'paid_users': paid_users,
                 'pending_users': total_users - paid_users,
                 'pending_issues': pending_issues,
+                'auto_resolved_issues': auto_resolved_issues,
                 'conversion_rate': conversion_rate
             },
             'recent_payments': formatted_payments
@@ -1249,6 +1350,57 @@ else:
 
 # ===== PAYMENT ISSUE REPORTING ROUTES =====
 
+def find_verified_payment_for_issue(kcse_index, mpesa_receipt):
+    """Return one completed, real payment matching both receipt and student index."""
+    matches = list(payments_collection.find({
+        'mpesa_receipt': mpesa_receipt,
+        'status': 'completed'
+    }))
+    if len(matches) != 1:
+        return None
+    payment = matches[0]
+    if payment.get('simulated') or payment.get('manual_payment'):
+        return None
+    if payment.get('kcse_index') != kcse_index:
+        return None
+    try:
+        amount = float(payment.get('amount', 0))
+    except (TypeError, ValueError):
+        return None
+    if amount < PAYMENT_AMOUNT or not payment.get('user_id'):
+        return None
+    return payment
+
+def activate_verified_user(payment, kcse_index, email, receipt):
+    now = datetime.now()
+    user = users_collection.find_one({'user_id': payment['user_id']})
+    if user and user.get('kcse_index') and user['kcse_index'] != kcse_index:
+        return None
+    if not user:
+        conflicting_user = users_collection.find_one({'kcse_index': kcse_index})
+        if conflicting_user and conflicting_user.get('user_id') != payment['user_id']:
+            return None
+        users_collection.insert_one({
+            'user_id': payment['user_id'], 'kcse_index': kcse_index,
+            'email': email, 'created_at': now, 'payment_status': 'completed',
+            'payment_receipt': receipt, 'manual_activation': False,
+            'payment_verified_by': 'matched_completed_mpesa_transaction',
+            'payment_verified_at': now
+        })
+        user = users_collection.find_one({'user_id': payment['user_id']}) or {
+            'user_id': payment['user_id'], 'kcse_index': kcse_index, 'email': email
+        }
+    else:
+        users_collection.update_one(
+            {'user_id': payment['user_id']},
+            {'$set': {
+                'payment_status': 'completed', 'payment_receipt': receipt,
+                'payment_verified_by': 'matched_completed_mpesa_transaction',
+                'payment_verified_at': now, 'updated_at': now
+            }}
+        )
+    return user
+
 @app.route('/api/report-payment-issue', methods=['POST'])
 def report_payment_issue():
     """Handle user payment issue reports"""
@@ -1267,13 +1419,16 @@ def report_payment_issue():
         
         if not re.match(r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$', email):
             return jsonify({'success': False, 'error': 'Invalid email address'}), 400
+        if not re.fullmatch(r'[A-Z0-9]{8,12}', mpesa_receipt):
+            return jsonify({'success': False, 'error': 'Enter the 8–12 character M-Pesa receipt code.'}), 400
         
-        # Check if screenshot was uploaded
+        verified_payment = find_verified_payment_for_issue(kcse_index, mpesa_receipt)
+
+        # A verified completed M-Pesa transaction needs no screenshot.
         screenshot_file = request.files.get('screenshot')
-        if not screenshot_file or screenshot_file.filename == '':
-            return jsonify({'success': False, 'error': 'Screenshot of M-Pesa message is required'}), 400
-        
-        if not allowed_file(screenshot_file.filename):
+        if verified_payment is None and (not screenshot_file or screenshot_file.filename == ''):
+            return jsonify({'success': False, 'error': 'No matching completed payment was found. Attach an M-Pesa screenshot for review.'}), 400
+        if screenshot_file and screenshot_file.filename and not allowed_file(screenshot_file.filename):
             return jsonify({'success': False, 'error': 'Only image files (PNG, JPG, JPEG) are allowed'}), 400
         
         # Check if user already has a pending request
@@ -1283,25 +1438,34 @@ def report_payment_issue():
                 {'email': email},
                 {'mpesa_receipt': mpesa_receipt}
             ],
-            'status': {'$in': ['pending', 'approved']}
+            'status': {'$in': ['pending', 'approved', 'auto_resolved']}
         })
         
         if existing_request:
             if existing_request['status'] == 'pending':
                 return jsonify({
                     'success': False, 
-                    'error': 'You already have a pending request. Please wait for review within 6 hours.'
+                    'error': 'You already have a report in progress.',
+                    'issue_id': existing_request.get('issue_id')
                 }), 400
-            elif existing_request['status'] == 'approved':
+            elif existing_request['status'] in ('approved', 'auto_resolved'):
                 return jsonify({
                     'success': False,
-                    'error': 'Your payment has already been verified! Please login and calculate your results.'
+                    'error': 'Your payment is already verified. Return to the calculator to continue.'
                 }), 400
         
-        # Save screenshot
-        filename = secure_filename(f"{kcse_index}_{int(time.time())}_{screenshot_file.filename}")
-        filepath = os.path.join(app.config['UPLOAD_FOLDER'], filename)
-        screenshot_file.save(filepath)
+        filename = None
+        filepath = None
+        screenshot_data = None
+        screenshot_mime = None
+        if verified_payment is None:
+            safe_name = secure_filename(screenshot_file.filename)
+            filename = secure_filename(f"{kcse_index}_{int(time.time())}_{safe_name}")
+            screenshot_bytes = screenshot_file.read()
+            if not screenshot_bytes:
+                return jsonify({'success': False, 'error': 'The uploaded screenshot is empty.'}), 400
+            screenshot_data = Binary(screenshot_bytes)
+            screenshot_mime = mimetypes.guess_type(safe_name)[0] or 'application/octet-stream'
         
         # Create payment issue record
         issue_id = str(uuid.uuid4())
@@ -1312,24 +1476,45 @@ def report_payment_issue():
             'mpesa_receipt': mpesa_receipt,
             'screenshot_path': filepath,
             'screenshot_filename': filename,
-            'status': 'pending',
+            'screenshot_data': screenshot_data,
+            'screenshot_mime': screenshot_mime,
+            'status': 'auto_resolved' if verified_payment else 'pending',
             'reported_at': datetime.now(),
+            'resolved_at': datetime.now() if verified_payment else None,
+            'resolution_source': 'verified_completed_mpesa_transaction' if verified_payment else None,
+            'matched_payment_id': str(verified_payment.get('_id')) if verified_payment else None,
             'approved_at': None,
             'admin_notes': None
         }
         
         payment_issues_collection.insert_one(issue_data)
+        if verified_payment:
+            user = activate_verified_user(verified_payment, kcse_index, email, mpesa_receipt)
+            if not user:
+                payment_issues_collection.update_one({'issue_id': issue_id}, {'$set': {
+                    'status': 'pending', 'resolution_source': None, 'matched_payment_id': None
+                }})
+                return jsonify({'success': True, 'status': 'pending',
+                                'message': 'Your payment was found, but the account details need a quick review.',
+                                'issue_id': issue_id, 'can_calculate': False})
+            session['user_id'] = verified_payment['user_id']
+            session['kcse_index'] = kcse_index
+            session['email'] = user.get('email') or email
+            email_sent = send_approval_email(email, kcse_index, mpesa_receipt)
+            return jsonify({
+                'success': True, 'status': 'auto_resolved',
+                'message': 'Completed payment verified. Your account is active and your results can now be calculated.',
+                'issue_id': issue_id, 'can_calculate': True,
+                'user_id': verified_payment['user_id'], 'email_sent': email_sent
+            })
         
-        # Send confirmation email (optional)
-        try:
-            send_confirmation_email(email, kcse_index, issue_id)
-        except Exception as e:
-            logger.error(f"Failed to send confirmation email: {e}")
-        
+        email_sent = send_confirmation_email(email, kcse_index, issue_id)
         return jsonify({
             'success': True,
-            'message': 'Payment issue reported successfully. Our team will review within 6 hours.',
-            'issue_id': issue_id
+            'status': 'pending',
+            'message': 'Your report is saved for staff review. You can check its status using this confirmation.',
+            'issue_id': issue_id,
+            'email_sent': email_sent
         })
         
     except Exception as e:
@@ -1340,18 +1525,28 @@ def report_payment_issue():
 @app.route('/admin/api/payment-issues')
 @admin_required
 def admin_get_payment_issues():
-    """Get all payment issues for admin review"""
+    """Get pending reports or recent report history without exposing server paths."""
     try:
+        requested_status = request.args.get('status', 'pending')
+        issue_filter = {'status': requested_status} if requested_status != 'all' else {
+            'status': {'$in': ['pending', 'processing', 'auto_resolved', 'approved', 'rejected']}
+        }
         issues = list(payment_issues_collection.find(
-            {'status': 'pending'},
+            issue_filter,
             sort=[('reported_at', -1)]
-        ))
+        ).limit(200))
         
         for issue in issues:
-            issue['_id'] = str(issue['_id'])
-            issue['issue_id'] = str(issue['issue_id'])
-            if issue.get('reported_at'):
-                issue['reported_at'] = issue['reported_at'].isoformat()
+            for key in ('_id', 'issue_id', 'matched_payment_id'):
+                if issue.get(key) is not None:
+                    issue[key] = str(issue[key])
+            for key in ('reported_at', 'resolved_at', 'approved_at', 'rejected_at'):
+                if issue.get(key):
+                    issue[key] = issue[key].isoformat()
+            issue['has_screenshot'] = bool(issue.get('screenshot_data') or issue.get('screenshot_path'))
+            issue.pop('screenshot_path', None)
+            issue.pop('screenshot_data', None)
+            issue.pop('screenshot_mime', None)
         
         return jsonify({'success': True, 'issues': issues})
         
@@ -1363,7 +1558,7 @@ def admin_get_payment_issues():
 def admin_approve_payment_issue(issue_id):
     """Approve a payment issue and create manual payment"""
     try:
-        data = request.json
+        data = request.json or {}
         action = data.get('action')  # 'approve' or 'reject'
         admin_notes = data.get('admin_notes', '')
         
@@ -1371,12 +1566,35 @@ def admin_approve_payment_issue(issue_id):
         
         if not issue:
             return jsonify({'success': False, 'error': 'Issue not found'}), 404
+        if issue.get('status') != 'pending':
+            return jsonify({'success': False, 'error': f"This report is already {issue.get('status', 'processed')}."}), 409
         
         if action == 'approve':
             # Create manual payment for the user
             kcse_index = issue['kcse_index']
             email = issue['email']
             mpesa_receipt = issue['mpesa_receipt']
+
+            verified_payment = find_verified_payment_for_issue(kcse_index, mpesa_receipt)
+            if verified_payment:
+                verified_user = activate_verified_user(verified_payment, kcse_index, email, mpesa_receipt)
+                if not verified_user:
+                    return jsonify({'success': False, 'error': 'The receipt matches a different account. Resolve the account mismatch before activation.'}), 409
+                payment_issues_collection.update_one(
+                    {'issue_id': issue_id, 'status': 'pending'},
+                    {'$set': {
+                        'status': 'auto_resolved', 'resolved_at': datetime.now(),
+                        'resolution_source': 'verified_completed_mpesa_transaction',
+                        'matched_payment_id': str(verified_payment.get('_id')),
+                        'admin_notes': admin_notes
+                    }}
+                )
+                send_approval_email(email, kcse_index, mpesa_receipt)
+                return jsonify({
+                    'success': True, 'status': 'auto_resolved',
+                    'message': f'Existing M-Pesa payment verified for {kcse_index}. No duplicate payment record was created.',
+                    'user_id': verified_payment['user_id']
+                })
             
             # Check if user exists
             user = users_collection.find_one({
@@ -1455,6 +1673,8 @@ def admin_approve_payment_issue(issue_id):
             })
             
         elif action == 'reject':
+            if not admin_notes.strip():
+                return jsonify({'success': False, 'error': 'A short reason is required.'}), 400
             # Reject the request
             payment_issues_collection.update_one(
                 {'issue_id': issue_id},
@@ -1496,7 +1716,15 @@ def admin_get_screenshot(issue_id):
     try:
         issue = payment_issues_collection.find_one({'issue_id': issue_id})
         
-        if not issue or not issue.get('screenshot_path'):
+        if not issue:
+            return jsonify({'error': 'Screenshot not found'}), 404
+        if issue.get('screenshot_data'):
+            return send_file(
+                io.BytesIO(bytes(issue['screenshot_data'])),
+                mimetype=issue.get('screenshot_mime') or 'application/octet-stream',
+                download_name=issue.get('screenshot_filename') or 'payment-proof'
+            )
+        if not issue.get('screenshot_path'):
             return jsonify({'error': 'Screenshot not found'}), 404
         
         screenshot_path = issue['screenshot_path']
@@ -1539,21 +1767,72 @@ def check_pending_activation():
     except Exception as e:
         return jsonify({'success': False, 'error': str(e)}), 500
 
-# Email helper functions (implement based on your email service)
+@app.route('/api/payment-issue-status/<issue_id>')
+def public_payment_issue_status(issue_id):
+    """A UUID confirmation lets the student check status without exposing account data."""
+    issue = payment_issues_collection.find_one({'issue_id': issue_id})
+    if not issue:
+        return jsonify({'success': False, 'error': 'Report not found'}), 404
+    statuses = {
+        'pending': 'Your report is waiting for staff review.',
+        'auto_resolved': 'Your completed payment was matched and your account is active.',
+        'approved': 'Your report was approved and your account is active.',
+        'rejected': issue.get('admin_notes') or 'Your report was reviewed. Contact support if you still need help.'
+    }
+    return jsonify({
+        'success': True,
+        'status': issue.get('status'),
+        'message': statuses.get(issue.get('status'), 'Your report is being processed.')
+    })
+
+def send_issue_email(recipient, subject, body):
+    host = os.getenv('SMTP_HOST')
+    sender = os.getenv('SMTP_FROM') or os.getenv('SMTP_USERNAME')
+    username = os.getenv('SMTP_USERNAME')
+    password = os.getenv('SMTP_PASSWORD')
+    if not host or not sender or not username or not password:
+        logger.info('Email not sent because SMTP_HOST, SMTP_FROM, SMTP_USERNAME and SMTP_PASSWORD are not configured.')
+        return False
+    message = EmailMessage()
+    message['Subject'] = subject
+    message['From'] = sender
+    message['To'] = recipient
+    message.set_content(body)
+    port = int(os.getenv('SMTP_PORT', '587'))
+    try:
+        if port == 465:
+            with smtplib.SMTP_SSL(host, port, context=ssl.create_default_context(), timeout=15) as server:
+                server.login(username, password)
+                server.send_message(message)
+        else:
+            with smtplib.SMTP(host, port, timeout=15) as server:
+                if os.getenv('SMTP_USE_TLS', 'true').lower() == 'true':
+                    server.starttls(context=ssl.create_default_context())
+                server.login(username, password)
+                server.send_message(message)
+        return True
+    except Exception:
+        logger.exception('Could not send payment issue email')
+        return False
+
 def send_confirmation_email(email, kcse_index, issue_id):
-    """Send confirmation email to user"""
-    # Implement your email sending logic here
-    pass
+    status_url = request.url_root.rstrip('/') + url_for('public_payment_issue_status', issue_id=issue_id)
+    return send_issue_email(
+        email, 'Payment report received',
+        f'We received a payment report for KCSE index {kcse_index}. Check its status at {status_url}'
+    )
 
 def send_approval_email(email, kcse_index, mpesa_receipt):
-    """Send approval email to user"""
-    # Implement your email sending logic here
-    pass
+    return send_issue_email(
+        email, 'Payment verified',
+        f'Payment receipt {mpesa_receipt} was verified for KCSE index {kcse_index}. Your calculator account is active.'
+    )
 
 def send_rejection_email(email, kcse_index, reason):
-    """Send rejection email to user"""
-    # Implement your email sending logic here
-    pass
+    return send_issue_email(
+        email, 'Payment report reviewed',
+        f'Your payment report for KCSE index {kcse_index} needs attention. Review note: {reason or "Please contact support."}'
+    )
 @app.route('/admin/api/delete-failed-payments', methods=['POST'])
 @admin_required
 def admin_delete_failed_payments():

@@ -11,6 +11,18 @@
     <meta property="og:description" content="Estimate cluster points using KCSE grades and explore the subjects used for each cluster.">
     <meta property="og:url" content="https://cluster-points-k2az.onrender.com/">
     <meta name="twitter:card" content="summary">
+    <meta name="theme-color" content="#8f1720">
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "WebApplication",
+      "name": "KUCCPS Cluster Points Calculator",
+      "applicationCategory": "EducationalApplication",
+      "operatingSystem": "Any",
+      "url": "https://cluster-points-k2az.onrender.com/",
+      "description": "Estimate KCSE weighted cluster points and review the subject slots for 18 KUCCPS clusters."
+    }
+    </script>
     <link rel="preconnect" href="https://cdn.jsdelivr.net">
     <link rel="preconnect" href="https://cdnjs.cloudflare.com">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
@@ -894,21 +906,20 @@
                     
                     <div class="mb-3">
                         <label class="form-label">
-                            <i class="fas fa-image me-1"></i> Screenshot of M-Pesa Message *
+                            <i class="fas fa-image me-1"></i> Screenshot of M-Pesa Message (only if needed)
                         </label>
                         <div class="file-input-label" onclick="document.getElementById('issue_screenshot').click()">
                             <i class="fas fa-cloud-upload-alt fa-2x mb-2"></i>
                             <div>Click to upload screenshot</div>
                             <small class="text-muted">PNG, JPG up to 5MB</small>
                         </div>
-                        <input type="file" id="issue_screenshot" accept="image/*" style="display: none;" required>
+                        <input type="file" id="issue_screenshot" accept="image/png,image/jpeg,image/webp,image/gif" style="display: none;">
                         <div id="screenshotPreview" class="mt-2"></div>
                     </div>
                     
                     <div class="alert alert-warning mb-3">
                         <i class="fas fa-clock me-2"></i>
-                        <strong>Processing Time:</strong> Your request will be reviewed within 6 hours. 
-                        You'll receive a confirmation email once approved.
+                        <strong>What happens next:</strong> We first check the receipt against completed payments. If it cannot be matched, staff will review your screenshot. You can check the report status below.
                     </div>
                     
                     <div class="d-grid gap-2">
@@ -935,9 +946,11 @@
             </div>
             <div class="modal-body text-center">
                 <i class="fas fa-check-circle fa-4x text-success mb-3"></i>
-                <h6>Your payment issue has been reported!</h6>
-                <p class="mt-3">We'll review your request and activate your account within <strong>6 hours</strong>.</p>
-                <p class="text-muted small">Check your email for updates.</p>
+                <h6 id="issueSuccessTitle">Your payment issue has been reported</h6>
+                <p class="mt-3" id="issueSuccessMessage">Your report is saved for review.</p>
+                <p class="text-muted small" id="issueStatusWrap" hidden>Report status: <span id="issueStatusText">pending</span></p>
+                <button class="btn btn-outline-primary btn-sm mt-1" id="checkIssueStatusBtn" type="button" hidden onclick="checkPaymentIssueStatus()">Check report status</button>
+                <p class="text-muted small mt-2" id="issueEmailNote" hidden>Email updates may be sent if email notifications are configured.</p>
                 <button class="btn btn-success mt-2" data-bs-dismiss="modal">Close</button>
             </div>
         </div>
@@ -1888,14 +1901,41 @@
                     <p class="mt-2">The estimate uses 48 × √((four-subject points / 48) × (AGP / 84)), then subtracts 3, with a minimum of zero. This adjustment is provisional. Enter your portal AGP if available. Each subject is counted only once in the four cluster slots.</p>
                 </details>
                 <details class="mb-3">
+                    <summary>What is a KUCCPS weighted cluster point?</summary>
+                    <p class="mt-2">It is a score based on performance in four subjects required for a degree programme and the student's overall KCSE performance. The score helps compare candidates for placement.</p>
+                </details>
+                <details class="mb-3">
                     <summary>Which KCSE grades should I enter?</summary>
                     <p class="mt-2">Enter the grades for the subjects you sat, including your strongest subjects. The calculator uses the best seven for the aggregate and selects distinct subjects for each cluster.</p>
+                </details>
+                <details class="mb-3">
+                    <summary>What do AGP and the grade points mean?</summary>
+                    <p class="mt-2">AGP is the aggregate points value displayed with your KCSE results. The common grade-point scale used here runs from A = 12 down to E = 1. Enter the portal AGP when you have it because the sum of grade points can differ.</p>
+                </details>
+                <details class="mb-3">
+                    <summary>Where can I find the required subjects for a course?</summary>
+                    <p class="mt-2">Use the current programme listing in the KUCCPS student portal. Each course has its own subject requirements and minimum grades.</p>
                 </details>
                 <details class="mb-3">
                     <summary>Does a cluster score guarantee placement?</summary>
                     <p class="mt-2">No. Programme subject grades, available places and competition also matter. Check the programme requirements and official weight in the KUCCPS student portal.</p>
                 </details>
+                <details class="mb-3">
+                    <summary>What is the difference between cluster weight and cut-off points?</summary>
+                    <p class="mt-2">Your weighted cluster points describe your performance for a cluster. A programme's cut-off is the weighted score of the last competitively placed applicant for that programme and placement cycle.</p>
+                </details>
+                <details class="mb-3">
+                    <summary>Why does this estimate differ from my KUCCPS portal score?</summary>
+                    <p class="mt-2">KUCCPS uses KNEC performance indices for its official calculation. This independent calculator uses grade letters and a provisional adjustment, so use the portal score as authoritative.</p>
+                </details>
                 <p class="mb-0"><a href="#gradesForm">Return to grade entry</a> · <a href="https://students.kuccps.ac.ke/">KUCCPS student portal</a></p>
+                <h3 class="h5 mt-4">Cluster subject guides</h3>
+                <p>Review the subject slots and example minimum grades before estimating.</p>
+                <ul class="row row-cols-1 row-cols-md-2 g-2 list-unstyled">
+                    {% for guide in guide_links %}
+                    <li class="col"><a href="{{ guide.url }}">Cluster {{ guide.id }} {{ guide.name }} subjects</a></li>
+                    {% endfor %}
+                </ul>
             </div>
         </div>
     </section>
@@ -1991,7 +2031,8 @@ document.getElementById('paymentIssueForm').addEventListener('submit', async fun
         formData.append('kcse_index', document.getElementById('issue_kcse_index').value);
         formData.append('email', document.getElementById('issue_email').value);
         formData.append('mpesa_receipt', document.getElementById('issue_mpesa_receipt').value);
-        formData.append('screenshot', document.getElementById('issue_screenshot').files[0]);
+        const screenshot = document.getElementById('issue_screenshot').files[0];
+        if (screenshot) formData.append('screenshot', screenshot);
         
         const response = await fetch('/api/report-payment-issue', {
             method: 'POST',
@@ -2005,9 +2046,21 @@ document.getElementById('paymentIssueForm').addEventListener('submit', async fun
             const issueModal = bootstrap.Modal.getInstance(document.getElementById('paymentIssueModal'));
             issueModal.hide();
             
-            // Show success modal
-            const successModal = new bootstrap.Modal(document.getElementById('issueSuccessModal'));
-            successModal.show();
+            if (data.status === 'auto_resolved' && data.can_calculate) {
+                userData = {kcse_index: document.getElementById('issue_kcse_index').value, email: document.getElementById('issue_email').value, user_id: data.user_id, payment_method: 'mpesa'};
+                const grades = sessionStorage.getItem('grades');
+                if (grades) await calculatePointsAfterPayment();
+                else showNotification(data.message, 'success');
+            } else {
+                window.currentPaymentIssueId = data.issue_id;
+                document.getElementById('issueSuccessTitle').textContent = 'Your payment report is in review';
+                document.getElementById('issueSuccessMessage').textContent = data.message;
+                document.getElementById('issueStatusWrap').hidden = false;
+                document.getElementById('checkIssueStatusBtn').hidden = false;
+                document.getElementById('issueEmailNote').hidden = !data.email_sent;
+                const successModal = new bootstrap.Modal(document.getElementById('issueSuccessModal'));
+                successModal.show();
+            }
             
             // Clear form
             document.getElementById('paymentIssueForm').reset();
@@ -2023,6 +2076,30 @@ document.getElementById('paymentIssueForm').addEventListener('submit', async fun
         submitBtn.disabled = false;
     }
 });
+
+async function checkPaymentIssueStatus() {
+    if (!window.currentPaymentIssueId) return;
+    const button = document.getElementById('checkIssueStatusBtn');
+    button.disabled = true;
+    try {
+        const response = await fetch(`/api/payment-issue-status/${encodeURIComponent(window.currentPaymentIssueId)}`);
+        const data = await response.json();
+        if (!response.ok || !data.success) throw new Error(data.error || 'Could not check report status.');
+        document.getElementById('issueStatusText').textContent = data.status;
+        document.getElementById('issueSuccessMessage').textContent = data.message;
+        if (data.status === 'approved' || data.status === 'auto_resolved') {
+            document.getElementById('issueSuccessTitle').textContent = 'Payment verified';
+            document.getElementById('checkIssueStatusBtn').hidden = true;
+        } else if (data.status === 'rejected') {
+            document.getElementById('issueSuccessTitle').textContent = 'Report reviewed';
+            document.getElementById('checkIssueStatusBtn').hidden = true;
+        }
+    } catch (error) {
+        showNotification(error.message, 'error');
+    } finally {
+        button.disabled = false;
+    }
+}
 
 // Show flash message for pending manual activation
 async function checkPendingActivation() {

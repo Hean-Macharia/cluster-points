@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KUCCPS Cluster {{ cluster_id }} {{ cluster.description }} Subjects and Points</title>
+  <meta name="description" content="See the KCSE subject options used for KUCCPS cluster {{ cluster_id }} {{ cluster.description }}. Estimate cluster points and learn how the four-subject score and AGP are combined.">
+  <link rel="canonical" href="{{ canonical }}">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="KUCCPS Cluster {{ cluster_id }} {{ cluster.description }} subjects and calculator">
+  <meta property="og:description" content="Review the subject slots for cluster {{ cluster_id }} and estimate your KUCCPS cluster points from KCSE grades.">
+  <meta property="og:url" content="{{ canonical }}">
+  <link rel="preconnect" href="https://cdn.jsdelivr.net">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <style>
+    body{background:#f5f5f5;color:#1b1b1b;font:16px/1.65 system-ui,sans-serif}
+    .guide-wrap{max-width:920px}
+    .guide-card{border:0;border-radius:16px;box-shadow:0 8px 28px #14223b12}
+    .guide-hero{background:#8f1720;color:#fff;border-radius:16px;padding:clamp(1.5rem,5vw,3rem)}
+    .guide-hero h1{line-height:1.15}
+    .slot{height:100%;border:1px solid #dbe1e8;border-radius:12px;padding:1rem;background:#fff}
+    .slot h2{font-size:1rem;color:#76141a}
+    a:focus-visible,summary:focus-visible{outline:3px solid #155eef;outline-offset:3px}
+    @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
+  </style>
+  <script type="application/ld+json">
+  {"@context":"https://schema.org","@type":"WebPage","name":"KUCCPS Cluster {{ cluster_id }} {{ cluster.description }} Subjects and Points","description":"Subject options and grade-based cluster point estimate for KUCCPS cluster {{ cluster_id }}.","url":"{{ canonical }}","isPartOf":{"@type":"WebSite","name":"KUCCPS Cluster Points Calculator","url":"{{ request.url_root }}"}}
+  </script>
+</head>
+<body>
+<main class="container guide-wrap py-4 py-md-5">
+  <nav aria-label="Breadcrumb" class="mb-3"><a href="/">Calculator</a> <span aria-hidden="true">/</span> Cluster {{ cluster_id }}</nav>
+  <header class="guide-hero mb-4">
+    <p class="text-uppercase fw-semibold small mb-2">KCSE subject guide</p>
+    <h1 class="h2 mb-3">KUCCPS Cluster {{ cluster_id }}: {{ cluster.description }}</h1>
+    <p class="mb-0">Check the four subject slots used for this cluster and estimate your points from your KCSE grades.</p>
+  </header>
+  <section class="card guide-card mb-4" aria-labelledby="subject-slots">
+    <div class="card-body p-4 p-md-5">
+      <h2 id="subject-slots" class="h4 mb-3">Cluster {{ cluster_id }} subject requirements</h2>
+      <p>KUCCPS lists four subject slots for a cluster. Choose one eligible subject from each slot. A subject can only be counted once.</p>
+      <div class="row g-3">
+      {% for slot in slots %}
+        <div class="col-sm-6"><div class="slot">
+          <h2>Subject {{ loop.index }}</h2>
+          <ul class="mb-0">{% for subject in slot %}<li>{{ subject.label }} <span class="text-muted">({{ subject.code }})</span></li>{% endfor %}</ul>
+        </div></div>
+      {% endfor %}
+      </div>
+      <div class="alert alert-info mt-4 mb-0"><strong>Programme entry grades</strong><br>{{ entry_grades }}<br><small>These are examples from the supplied programme pages. Minimum grades can vary by programme.</small></div>
+    </div>
+  </section>
+  <section class="card guide-card mb-4">
+    <div class="card-body p-4 p-md-5">
+      <h2 class="h4">How to estimate your cluster points</h2>
+      <p>Convert each KCSE grade to points, total the four selected cluster subjects, then combine that score with your aggregate points (AGP).</p>
+      <p class="bg-light p-3 rounded"><strong>Estimate</strong> = max(0, 48 × √((cluster subject total ÷ 48) × (AGP ÷ 84)) − 3)</p>
+      <p>The minus-three adjustment is provisional. KUCCPS calculates official weighted points using KNEC performance indices, so this estimate can differ from the student portal.</p>
+      <h3 class="h5 mt-4">KCSE grade points</h3>
+      <p class="mb-2">A = 12, A− = 11, B+ = 10, B = 9, B− = 8, C+ = 7, C = 6, C− = 5, D+ = 4, D = 3, D− = 2, E = 1.</p>
+      <a class="btn btn-danger btn-lg mt-3" href="/#gradesForm">Calculate my cluster points</a>
+    </div>
+  </section>
+  <section class="card guide-card mb-4">
+    <div class="card-body p-4 p-md-5">
+      <h2 class="h4">Common questions about cluster points</h2>
+      <details class="mb-3"><summary>How many subjects are included in the AGP?</summary><p class="mt-2 mb-0">The calculator sums the seven highest grade-point subjects. If your KUCCPS results display an AGP, enter that value for the estimate.</p></details>
+      <details class="mb-3"><summary>Does meeting the cluster subject requirements guarantee a course?</summary><p class="mt-2 mb-0">No. Placement also depends on programme-specific minimum grades, available places and competition. Check the official KUCCPS programme listing and your portal.</p></details>
+      <details><summary>Why can my calculator result differ from the KUCCPS portal?</summary><p class="mt-2 mb-0">This calculator estimates with letter-grade points. KUCCPS receives KNEC performance indices for the official calculation.</p></details>
+    </div>
+  </section>
+  <footer class="text-center py-3"><a href="/">Back to the calculator</a> · <a href="https://students.kuccps.ac.ke/">KUCCPS student portal</a></footer>
+</main>
+</body>
+</html>

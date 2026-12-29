@@ -536,7 +536,7 @@
             <div class="stat-card">
                 <h3><i class="fas fa-times-circle me-2" style="color: var(--kuccps-red);"></i> Failed Payments</h3>
                 <div class="stat-number" id="failedCount">0</div>
-                <div class="stat-label">awaiting cleanup</div>
+                <div class="stat-label">failed or declined attempts</div>
             </div>
             <div class="stat-card">
                 <h3><i class="fas fa-users me-2" style="color: var(--kuccps-blue);"></i> Total Users</h3>
@@ -546,7 +546,7 @@
             <div class="stat-card">
                 <h3><i class="fas fa-headset me-2" style="color: var(--kuccps-orange);"></i> Pending Issues</h3>
                 <div class="stat-number" id="pendingIssues">0</div>
-                <div class="stat-label">payment issue reports</div>
+                <div class="stat-label" id="issueStatsLabel">payment issue reports</div>
             </div>
         </div>
         
@@ -659,12 +659,15 @@
                 <div class="alert alert-warning">
                     <i class="fas fa-clock me-2"></i>
                     Users report payment issues when they paid but didn't receive results. 
-                    Review the screenshot, verify payment, then approve to activate manual payment.
+                    Completed M-Pesa receipts are matched automatically. Check screenshots and verify with Safaricom before manually approving unmatched reports.
                 </div>
                 
                 <div class="filter-section">
                     <i class="fas fa-search me-2" style="color: var(--kuccps-medium-grey);"></i>
                     <input type="text" class="filter-input" id="issueFilter" placeholder="Search by KCSE Index, Email or Receipt..." onkeyup="filterIssues()">
+                    <select id="issueStatusFilter" class="form-select" style="max-width: 190px" aria-label="Filter payment reports by status" onchange="loadPaymentIssues()">
+                        <option value="pending">Pending review</option><option value="all">All recent reports</option><option value="auto_resolved">Auto-resolved</option><option value="approved">Approved</option><option value="rejected">Rejected</option>
+                    </select>
                 </div>
                 
                 <div class="table-responsive">
@@ -690,8 +693,8 @@
             <div id="failedTab" class="tab-content">
                 <div class="action-bar">
                     <h3><i class="fas fa-exclamation-triangle me-2" style="color: var(--kuccps-red);"></i> Failed Payments</h3>
-                    <button class="btn btn-danger" onclick="deleteFailedPayments()">
-                        <i class="fas fa-trash-alt me-2"></i> Delete All Failed
+                    <button class="btn btn-primary" onclick="loadFailedPayments()">
+                        <i class="fas fa-sync-alt me-2"></i> Refresh
                     </button>
                 </div>
                 
@@ -851,6 +854,10 @@
             issues: []
         };
 
+        function escapeHtml(value) {
+            return String(value ?? '').replace(/[&<>"']/g, character => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[character]));
+        }
+
         // Initialize
         document.addEventListener('DOMContentLoaded', function() {
             loadStats();
@@ -876,12 +883,12 @@
 
         // Start real-time updates
         function startRealTimeUpdates() {
-            // Update every 10 seconds
+            // Update every 30 seconds
             setInterval(() => {
                 if (currentTab) {
                     refreshAllData();
                 }
-            }, 10000);
+            }, 30000);
         }
 
         // Refresh all data
@@ -974,6 +981,7 @@
                     document.getElementById('totalUsers').textContent = data.stats.total_users;
                     document.getElementById('paidUsers').textContent = `${data.stats.paid_users} paid (${data.stats.conversion_rate}%)`;
                     document.getElementById('pendingIssues').textContent = data.stats.pending_issues || 0;
+                    document.getElementById('issueStatsLabel').textContent = `${data.stats.auto_resolved_issues || 0} auto-resolved`;
                     
                     allData.payments = data.recent_payments || [];
                 }
@@ -1127,11 +1135,12 @@
                 const tbody = document.getElementById('paymentIssuesTable');
                 tbody.innerHTML = '<tr><td colspan="6" class="loading"><span class="loading-spinner"></span> Loading...</td></tr>';
                 
-                const response = await fetch('/admin/api/payment-issues');
+                const statusFilter = document.getElementById('issueStatusFilter')?.value || 'pending';
+                const response = await fetch(`/admin/api/payment-issues?status=${encodeURIComponent(statusFilter)}`);
                 const data = await response.json();
                 
                 if (!data.success) {
-                    tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; padding: 20px;">Error: ${data.error}</td></tr>`;
+                    tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; padding: 20px;">Error: ${escapeHtml(data.error)}</td></tr>`;
                     return;
                 }
                 
@@ -1160,22 +1169,12 @@
                 
                 row.innerHTML = `
                     <td><small>${reportedDate}</small></td>
-                    <td><strong>${issue.kcse_index}</strong></td>
-                    <td>${issue.email}</td>
-                    <td><code>${issue.mpesa_receipt}</code></td>
-                    <td>
-                        <button class="btn btn-info btn-sm" onclick="viewScreenshot('${issue.issue_id}')">
-                            <i class="fas fa-image"></i> View
-                        </button>
-                    </td>
-                    <td>
-                        <button class="btn btn-success btn-sm me-1" onclick="approvePaymentIssue('${issue.issue_id}')">
-                            <i class="fas fa-check"></i> Approve
-                        </button>
-                        <button class="btn btn-danger btn-sm" onclick="rejectPaymentIssue('${issue.issue_id}')">
-                            <i class="fas fa-times"></i> Reject
-                        </button>
-                    </td>
+                    <td><small>${escapeHtml(reportedDate)}</small></td>
+                    <td><strong>${escapeHtml(issue.kcse_index || '')}</strong></td>
+                    <td>${escapeHtml(issue.email || '')}</td>
+                    <td><code>${escapeHtml(issue.mpesa_receipt || '')}</code></td>
+                    <td>${issue.has_screenshot ? `<button class="btn btn-info btn-sm" onclick="viewScreenshot('${encodeURIComponent(issue.issue_id)}')"><i class="fas fa-image"></i> View</button>` : '<span class="text-muted">No screenshot</span>'}</td>
+                    <td>${issue.status === 'pending' ? `<button class="btn btn-success btn-sm me-1" onclick="approvePaymentIssue('${encodeURIComponent(issue.issue_id)}')"><i class="fas fa-check"></i> Approve</button><button class="btn btn-danger btn-sm" onclick="rejectPaymentIssue('${encodeURIComponent(issue.issue_id)}')"><i class="fas fa-times"></i> Reject</button>` : `<span class="badge bg-secondary">${escapeHtml(issue.status || 'processed')}</span>`}</td>
                 `;
                 tbody.appendChild(row);
             });
@@ -1201,8 +1200,10 @@
             
             try {
                 const response = await fetch(`/admin/api/payment-issues/${issueId}/screenshot`);
+                if (!response.ok) throw new Error('Screenshot is unavailable.');
                 const blob = await response.blob();
                 const url = URL.createObjectURL(blob);
+                modal.dataset.objectUrl = url;
                 imgContainer.innerHTML = `<img src="${url}" class="screenshot-preview" alt="Payment Screenshot" style="max-width: 100%; border-radius: 8px;">`;
             } catch (error) {
                 imgContainer.innerHTML = '<div class="alert alert-error">Failed to load screenshot</div>';
@@ -1211,7 +1212,10 @@
 
         // Hide screenshot modal
         function hideScreenshotModal() {
-            document.getElementById('screenshotModal').classList.remove('active');
+            const modal = document.getElementById('screenshotModal');
+            modal.classList.remove('active');
+            if (modal.dataset.objectUrl) URL.revokeObjectURL(modal.dataset.objectUrl);
+            delete modal.dataset.objectUrl;
         }
 
         // Approve payment issue
@@ -1317,12 +1321,12 @@
                 const error = payment.result_desc || 'Payment failed';
                 
                 row.innerHTML = `
-                    <td>${date}</td>
-                    <td>${index}</td>
-                    <td>${email}</td>
-                    <td>${phone}</td>
+                    <td>${escapeHtml(date)}</td>
+                    <td>${escapeHtml(index)}</td>
+                    <td>${escapeHtml(email)}</td>
+                    <td>${escapeHtml(phone)}</td>
                     <td>Ksh ${amount}</td>
-                    <td><small class="text-danger">${error}</small></td>
+                    <td><small class="text-danger">${escapeHtml(error)}</small></td>
                 `;
                 tbody.appendChild(row);
             });
