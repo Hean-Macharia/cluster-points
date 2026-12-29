@@ -3,7 +3,16 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>KCSE Cluster Points Calculator</title>
+    <title>KUCCPS Cluster Points Calculator Kenya | KCSE Grade Estimator</title>
+    <meta name="description" content="Estimate KUCCPS cluster points from KCSE grades for 18 subject clusters. See the four subjects used and understand your best-seven aggregate.">
+    <link rel="canonical" href="https://cluster-points-k2az.onrender.com/">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="KUCCPS Cluster Points Calculator Kenya">
+    <meta property="og:description" content="Estimate cluster points using KCSE grades and explore the subjects used for each cluster.">
+    <meta property="og:url" content="https://cluster-points-k2az.onrender.com/">
+    <meta name="twitter:card" content="summary">
+    <link rel="preconnect" href="https://cdn.jsdelivr.net">
+    <link rel="preconnect" href="https://cdnjs.cloudflare.com">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
     <style>
@@ -1015,7 +1024,7 @@
                     <i class="fas fa-calculator fa-3x me-3" style="color: var(--kuccps-yellow);"></i>
                     <div>
                         <h1 class="mb-1">KCSE Cluster Points Calculator</h1>
-                        <p class="mb-0">Enter your KCSE grades to calculate cluster points for KUCCPS degree programmes</p>
+                        <p class="mb-0">Estimate KUCCPS cluster points from your KCSE grades across 18 clusters</p>
                     </div>
                 </div>
             </div>
@@ -1132,6 +1141,14 @@
                 <!-- Grades Form -->
                 <form id="gradesForm">
                     <h3 class="mb-4"><i class="fas fa-book-open" style="color: var(--kuccps-red);"></i> Step 1: Enter KCSE Grades</h3>
+                    <div class="alert alert-light border mb-4">
+                        <p class="mb-2">Enter grades for the subjects you sat. Leave the rest blank. You need at least seven grades for an estimate.</p>
+                        <p class="mb-2"><strong id="gradeProgress" aria-live="polite">0 of 7 minimum grades entered</strong></p>
+                        <div class="progress" style="height: 8px;" aria-hidden="true">
+                            <div id="gradeProgressBar" class="progress-bar" style="width: 0%;"></div>
+                        </div>
+                        <a href="#calculator-faq" class="d-inline-block mt-2">How cluster points are estimated</a>
+                    </div>
                     
                     <!-- Core Subjects (Group I) -->
                     <div class="subject-category">
@@ -1855,6 +1872,28 @@
     </div>
 
     <!-- JavaScript -->
+    
+    <section class="container py-4" id="calculator-faq" aria-labelledby="faq-title">
+        <div class="card">
+            <div class="card-body p-4">
+                <h2 id="faq-title">KUCCPS cluster points explained</h2>
+                <p>This independent calculator estimates weighted cluster points from KCSE grades. Your official KUCCPS portal weight may differ.</p>
+                <details class="mb-3">
+                    <summary>How are cluster points calculated?</summary>
+                    <p class="mt-2">The estimate uses 48 × √((four-subject points / 48) × (seven-subject points / 84)). Each subject is counted only once in the four cluster slots.</p>
+                </details>
+                <details class="mb-3">
+                    <summary>Which KCSE grades should I enter?</summary>
+                    <p class="mt-2">Enter the grades for the subjects you sat, including your strongest subjects. The calculator uses the best seven for the aggregate and selects distinct subjects for each cluster.</p>
+                </details>
+                <details class="mb-3">
+                    <summary>Does a cluster score guarantee placement?</summary>
+                    <p class="mt-2">No. Programme subject grades, available places and competition also matter. Check the programme requirements and official weight in the KUCCPS student portal.</p>
+                </details>
+                <p class="mb-0"><a href="#gradesForm">Return to grade entry</a> · <a href="https://students.kuccps.ac.ke/">KUCCPS student portal</a></p>
+            </div>
+        </div>
+    </section>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
     <script>
     // Global variables
@@ -3071,6 +3110,22 @@ async function checkPendingActivation() {
     function debugLog(message, data) {
         console.log(`🔍 ${message}:`, data);
     }
+    
+    document.addEventListener('DOMContentLoaded', function () {
+        const form = document.getElementById('gradesForm');
+        const progress = document.getElementById('gradeProgress');
+        const bar = document.getElementById('gradeProgressBar');
+        function updateGradeProgress() {
+            const count = Array.from(form.querySelectorAll('select')).filter(select => select.value).length;
+            progress.textContent = count >= 7
+                ? count + ' grades entered'
+                : count + ' of 7 minimum grades entered';
+            bar.style.width = Math.min(100, count / 7 * 100) + '%';
+        }
+        form.addEventListener('change', updateGradeProgress);
+        form.addEventListener('reset', () => setTimeout(updateGradeProgress, 0));
+        updateGradeProgress();
+    });
     </script>
 </body>
 </html>
