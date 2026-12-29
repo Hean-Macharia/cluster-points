@@ -1143,6 +1143,11 @@
                     <h3 class="mb-4"><i class="fas fa-book-open" style="color: var(--kuccps-red);"></i> Step 1: Enter KCSE Grades</h3>
                     <div class="alert alert-light border mb-4">
                         <p class="mb-2">Enter grades for the subjects you sat. Leave the rest blank. You need at least seven grades for an estimate.</p>
+                        <div class="mb-3">
+                            <label for="officialAgp" class="form-label">Portal AGP (optional)</label>
+                            <input id="officialAgp" type="number" min="0" max="84" step="1" class="form-control" placeholder="e.g. 62" aria-describedby="agpHelp">
+                            <small id="agpHelp" class="text-muted">Enter the AGP shown in your KCSE results on KUCCPS. Leave blank to use the sum of your best seven grade points.</small>
+                        </div>
                         <p class="mb-2"><strong id="gradeProgress" aria-live="polite">0 of 7 minimum grades entered</strong></p>
                         <div class="progress" style="height: 8px;" aria-hidden="true">
                             <div id="gradeProgressBar" class="progress-bar" style="width: 0%;"></div>
@@ -1815,7 +1820,7 @@
                             <div class="col-md-6">
                                 <strong><i class="fas fa-exclamation-triangle me-2"></i>Important Note</strong>
                                 <div class="small mt-2">
-                                    These are grade-based estimates. Official KUCCPS weights use KNEC performance indices and may differ. 
+                                    Estimates include a provisional 3-point subtraction. Official KUCCPS weights use KNEC performance indices and may differ.
                                     Click on any cluster card for detailed subject breakdown.
                                 </div>
                             </div>
@@ -1880,7 +1885,7 @@
                 <p>This independent calculator estimates weighted cluster points from KCSE grades. Your official KUCCPS portal weight may differ.</p>
                 <details class="mb-3">
                     <summary>How are cluster points calculated?</summary>
-                    <p class="mt-2">The estimate uses 48 × √((four-subject points / 48) × (seven-subject points / 84)). Each subject is counted only once in the four cluster slots.</p>
+                    <p class="mt-2">The estimate uses 48 × √((four-subject points / 48) × (AGP / 84)), then subtracts 3, with a minimum of zero. This adjustment is provisional. Enter your portal AGP if available. Each subject is counted only once in the four cluster slots.</p>
                 </details>
                 <details class="mb-3">
                     <summary>Which KCSE grades should I enter?</summary>
@@ -2374,7 +2379,7 @@ async function checkPendingActivation() {
             <div class="mb-3">
                 <h5>${clusterName}</h5>
                 <p>Cluster Points: <strong>${points}</strong></p>
-                <p class="text-muted">Formula: √((x/48) × (y/84)) × 48</p>
+                <p class="text-muted">Estimated formula: max(0, √((x/48) × (y/84)) × 48 − 3)</p>
             </div>
         `;
         
@@ -2471,7 +2476,7 @@ async function checkPendingActivation() {
         // Display aggregate points
         if (data.aggregate_points !== undefined) {
             aggregateDisplay.innerHTML = `
-                <div>Aggregate Points (y): <strong>${data.aggregate_points} / 84</strong></div>
+                <div>Aggregate Points (y): <strong>${data.aggregate_points} / 84</strong> ${data.official_agp != null ? '(portal AGP entered)' : '(grade-based)'}</div>
                 <div>Top 7 Subjects: ${data.top_7_subjects ? data.top_7_subjects.map(s => {
                     const subjectName = s.subject ? s.subject.replace('_', ' ') : '';
                     return `${subjectName} (${s.points})`;
@@ -2873,6 +2878,10 @@ async function checkPendingActivation() {
         }
         
         // Save grades to sessionStorage
+        const agp = document.getElementById('officialAgp').value;
+        if (agp !== '') {
+            grades.official_agp = Number(agp);
+        }
         sessionStorage.setItem('grades', JSON.stringify(grades));
         currentGrades = grades;
         

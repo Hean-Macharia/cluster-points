@@ -1,6 +1,11 @@
 """Grade-based estimates using the 18 KUCCPS portal examples supplied by the user."""
 from math import sqrt
 
+# A provisional grade-based correction. KUCCPS has not published this as
+# a universal rule. Keep it separate from the unadjusted estimate.
+ESTIMATE_ADJUSTMENT = 3.0
+CALCULATION_VERSION = 'portal-18-agp-adjusted-v1'
+
 GRADE_POINTS = dict(zip(
     ('A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'C-', 'D+', 'D', 'D-', 'E'),
     range(12, 0, -1)
@@ -112,7 +117,9 @@ def match_slots(slots, grades, minimums=None):
     visit(0, set(), [], 0)
     return best
 
-def calculate_cluster_points(grades, cluster_id, debug=False):
+def calculate_cluster_points(grades, cluster_id, debug=False, aggregate_override=None):
+    if aggregate_override is not None and (type(aggregate_override) is not int or not 0 <= aggregate_override <= 84):
+        raise ValueError('Aggregate override must be a whole number from 0 to 84.')
     cluster = CLUSTERS.get(cluster_id)
     if not cluster:
         return 0.0, [], ['Cluster not found']
@@ -126,16 +133,27 @@ def calculate_cluster_points(grades, cluster_id, debug=False):
     details = [{'subject': s, 'grade': g, 'points': p, 'requirement_index': i + 1,
                 'requirement': ' / '.join(cluster['slots'][i])}
                for i, (s, g, p) in enumerate(chosen)]
-    return round(48 * sqrt((raw / 48) * (aggregate / 84)), 3), details, []
+    if aggregate_override is not None:
+        aggregate = aggregate_override
+    unadjusted = 48 * sqrt((raw / 48) * (aggregate / 84))
+    return round(max(0, unadjusted - ESTIMATE_ADJUSTMENT), 3), details, []
 
-def calculate_all_clusters(grades):
+def calculate_all_clusters(grades, aggregate_override=None):
     results, details = {}, {}
+    aggregate, _ = get_aggregate_points(grades)
+    if aggregate_override is not None:
+        aggregate = aggregate_override
     for cluster_id, cluster in CLUSTERS.items():
-        points, subjects, failures = calculate_cluster_points(grades, cluster_id)
+        points, subjects, failures = calculate_cluster_points(
+            grades, cluster_id, aggregate_override=aggregate_override)
+        raw_estimate = (48 * sqrt((sum(s['points'] for s in subjects) / 48)
+                                  * (aggregate / 84))) if subjects else None
         key = f'Cluster {cluster_id}'
         results[key] = f'{points:.3f}'
         details[key] = {
             'points': points, 'subjects_used': subjects, 'failures': failures,
+            'unadjusted_estimate': round(raw_estimate, 3) if raw_estimate is not None else None,
+            'estimate_adjustment': ESTIMATE_ADJUSTMENT,
             'description': cluster['description'],
             'slots': [list(slot) for slot in cluster['slots']],
             'example_entry_grades': EXAMPLE_ENTRY_GRADES[cluster_id],

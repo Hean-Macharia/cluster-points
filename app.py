@@ -152,7 +152,8 @@ PAYMENT_AMOUNT = int(os.getenv('PAYMENT_AMOUNT', 100))
 PAYMENT_PURPOSE = os.getenv('PAYMENT_PURPOSE', 'KCSE Cluster Points Calculation')
 
 # Shared KUCCPS portal subject rules and grade-based estimates
-from kuccps_clusters import SUBJECTS, calculate_all_clusters, get_aggregate_points
+from kuccps_clusters import (SUBJECTS, CALCULATION_VERSION, ESTIMATE_ADJUSTMENT,
+                             calculate_all_clusters, get_aggregate_points)
 
 def validate_kcse_index(kcse_index):
     pattern = r'^\d{11}/\d{4}$'
@@ -815,9 +816,15 @@ def calculate():
                     grades[field] = str(grade).strip().upper()
                     subjects_with_grades += 1
         
-        results, cluster_details = calculate_all_clusters(grades)
-        
-        aggregate_points, top_7_subjects = get_aggregate_points(grades)
+        supplied_agp = data.get('official_agp')
+        official_agp = None
+        if supplied_agp not in (None, ''):
+            if isinstance(supplied_agp, bool) or not str(supplied_agp).isdigit() or not 0 <= int(supplied_agp) <= 84:
+                return jsonify({'success': False, 'error': 'AGP must be a whole number from 0 to 84.'}), 400
+            official_agp = int(supplied_agp)
+        results, cluster_details = calculate_all_clusters(grades, aggregate_override=official_agp)
+        grade_aggregate, top_7_subjects = get_aggregate_points(grades)
+        aggregate_points = official_agp if official_agp is not None else grade_aggregate
         
         result_id = str(uuid.uuid4())
         result_data = {
@@ -828,7 +835,9 @@ def calculate():
             'grades': grades,
             'results': results,
             'cluster_details': cluster_details,
-            'calculation_version': 'portal-18-grade-estimate',
+            'calculation_version': CALCULATION_VERSION,
+            'official_agp': official_agp,
+            'grade_aggregate_points': grade_aggregate,
             'aggregate_points': aggregate_points,
             'top_7_subjects': [{'subject': s, 'points': p} for s, p in top_7_subjects],
             'calculated_at': datetime.now()
@@ -844,9 +853,12 @@ def calculate():
             'top_7_subjects': result_data['top_7_subjects'],
             'result_id': result_id,
             'subjects_count': subjects_with_grades,
-            'formula': 'Estimated points = √((x/48) × (y/84)) × 48',
+            'official_agp': official_agp,
+            'grade_aggregate_points': grade_aggregate,
+            'estimate_adjustment': ESTIMATE_ADJUSTMENT,
+            'formula': 'Estimated points = max(0, √((x/48) × (y/84)) × 48 − 3)',
             'note': 'x = sum of 4 unique cluster subjects, y = aggregate points (best 7 subjects)',
-            'deviation_note': 'Grade-based estimate; official KUCCPS weights may differ.',
+            'deviation_note': 'The minus-three adjustment is a provisional estimate. Official KUCCPS weights may differ.',
             'warning': 'At least 7 subjects needed for accurate calculation' if subjects_with_grades < 7 else None
         })
         
@@ -928,15 +940,18 @@ def retrieve_results():
         grades = dict(latest_result.get('grades', {}))
         if 'mathematics_a' not in grades and 'mathematics' in grades:
             grades['mathematics_a'] = grades.pop('mathematics')
-        recalculated = latest_result.get('calculation_version') != 'portal-18-grade-estimate'
+        official_agp = latest_result.get('official_agp')
+        recalculated = latest_result.get('calculation_version') != CALCULATION_VERSION
         if recalculated:
-            results, details = calculate_all_clusters(grades)
-            aggregate, top = get_aggregate_points(grades)
+            results, details = calculate_all_clusters(grades, aggregate_override=official_agp)
+            grade_aggregate, top = get_aggregate_points(grades)
+            aggregate = official_agp if official_agp is not None else grade_aggregate
             top_subjects = [{'subject': s, 'points': p} for s, p in top]
         else:
             results = latest_result.get('results', {})
             details = latest_result.get('cluster_details')
             aggregate = latest_result.get('aggregate_points', 0)
+            grade_aggregate = latest_result.get('grade_aggregate_points', aggregate)
             top_subjects = latest_result.get('top_7_subjects', [])
         
         return jsonify({
@@ -945,7 +960,10 @@ def retrieve_results():
             'results': results,
             'details': details,
             'recalculated': recalculated,
-            'calculation_version': 'portal-18-grade-estimate',
+            'calculation_version': CALCULATION_VERSION,
+            'official_agp': official_agp,
+            'grade_aggregate_points': grade_aggregate,
+            'estimate_adjustment': ESTIMATE_ADJUSTMENT,
             'aggregate_points': aggregate,
             'top_7_subjects': top_subjects
         })
