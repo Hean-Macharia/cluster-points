@@ -13,6 +13,8 @@ Flask application for estimating KCSE cluster points from the shared 18-cluster 
 
 For Safaricom Transaction Status, configure `MPESA_TRANSACTION_STATUS_INITIATOR`, `MPESA_TRANSACTION_STATUS_SECURITY_CREDENTIAL`, `MPESA_TRANSACTION_STATUS_IDENTIFIER_TYPE`, `MPESA_TRANSACTION_STATUS_RESULTS_URL`, and `MPESA_TRANSACTION_STATUS_TIMEOUT_URL`. `MPESA_TRANSACTION_STATUS_PARTY_A` is optional and defaults to the business shortcode. Point the result URL to `/mpesa/transaction-status/result` and the timeout URL to `/mpesa/transaction-status/timeout` on the public Render service. The callback token is added by the app. Keep `SECRET_KEY` stable across Render instances and restarts. `PUBLIC_BASE_URL` sets canonical URLs, sitemap URLs, and calculator links in email; it defaults to `https://clusterpoints.studentsplacement.co.ke`.
 
+`MPESA_PULL_NOMINATED_NUMBER` is not used by the receipt-based Transaction Status query. In a separate Pull Transactions integration, Courses Checker sends it as `NominatedNumber` during Pull registration; it is not the query's `PartyA`.
+
 ## Deployment
 
 Install `requirements.txt` and run the app with Gunicorn, for example `gunicorn app:app`. Configure the existing MongoDB, Flask secret, and M-Pesa environment variables in the hosting service. Do not commit credentials or `.env` files.

@@ -878,8 +878,21 @@ def register():
 @app.route('/check-payment-status/<checkout_id>')
 def check_payment_status(checkout_id):
     try:
+        if 'user_id' not in session:
+            return jsonify({'success': False, 'error': 'Sign in to check this payment.'}), 401
+        payment = payments_collection.find_one({
+            'mpesa_request_id': checkout_id,
+            'user_id': session['user_id']
+        })
+        if not payment:
+            return jsonify({'success': False, 'error': 'Payment not found for this account.'}), 404
+        if payment.get('status') == 'completed':
+            return jsonify({'success': True, 'status': 'completed', 'can_calculate': True,
+                            'mpesa_receipt': payment.get('mpesa_receipt')})
+
         access_token = generate_access_token()
-        url = 'https://api.safaricom.co.ke/mpesa/stkpushquery/v1/query'
+        base_url = 'https://sandbox.safaricom.co.ke' if MPESA_CONFIG['environment'] == 'sandbox' else 'https://api.safaricom.co.ke'
+        url = f'{base_url}/mpesa/stkpushquery/v1/query'
         
         timestamp = datetime.now().strftime('%Y%m%d%H%M%S')
         password_str = f"{MPESA_CONFIG['business_shortcode']}{MPESA_CONFIG['passkey']}{timestamp}"
@@ -896,16 +909,17 @@ def check_payment_status(checkout_id):
         response = requests.post(url, json=payload, headers=headers, timeout=30)
         result = response.json()
         
-        if result.get('ResultCode') == 0:
+        if str(result.get('ResultCode')) == '0':
             payments_collection.update_one(
-                {'mpesa_request_id': checkout_id},
+                {'mpesa_request_id': checkout_id, 'user_id': session['user_id'], 'status': {'$ne': 'completed'}},
                 {'$set': {'status': 'completed', 'mpesa_response': result}}
             )
             users_collection.update_one(
-                {'checkout_request_id': checkout_id},
+                {'user_id': session['user_id'], 'checkout_request_id': checkout_id},
                 {'$set': {'payment_status': 'completed'}}
             )
-            return jsonify({'status': 'completed'})
+            return jsonify({'success': True, 'status': 'completed', 'can_calculate': True,
+                            'mpesa_receipt': payment.get('mpesa_receipt')})
         
         return jsonify({'status': 'pending', 'message': result.get('ResultDesc')})
         
@@ -1979,7 +1993,7 @@ def mpesa_transaction_status_result():
         result_code = str(result.get('ResultCode', ''))
 
         reasons = []
-        if result_code != '0' or (transaction_state and transaction_state not in ('completed', 'complete', 'success', 'successful')):
+        if result_code != '0' or transaction_state not in ('completed', 'complete', 'success', 'successful'):
             reasons.append('Safaricom did not confirm a completed transaction')
         if receipt != issue.get('mpesa_receipt'):
             reasons.append('receipt number did not match')
