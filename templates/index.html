@@ -668,49 +668,6 @@
             transform: translateY(-2px);
             box-shadow: 0 6px 15px rgba(0,0,0,0.25);
         }
-        .help-icon {
-    position: fixed;
-    bottom: 30px;
-    right: 30px;
-    background: linear-gradient(135deg, var(--kuccps-red) 0%, #B71C1C 100%);
-    width: 60px;
-    height: 60px;
-    border-radius: 50%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    box-shadow: 0 4px 15px rgba(0,0,0,0.2);
-    transition: all 0.3s ease;
-    z-index: 1000;
-}
-
-.help-icon:hover {
-    transform: scale(1.1);
-    box-shadow: 0 6px 20px rgba(198, 40, 40, 0.4);
-}
-
-.help-icon i {
-    color: white;
-    font-size: 28px;
-}
-
-.report-badge {
-    position: absolute;
-    top: -5px;
-    right: -5px;
-    background: var(--kuccps-yellow);
-    color: var(--kuccps-black);
-    border-radius: 50%;
-    width: 20px;
-    height: 20px;
-    font-size: 12px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-weight: bold;
-}
-
 .receipt-preview {
     max-width: 100%;
     max-height: 200px;
@@ -757,39 +714,42 @@
         body {
             background: var(--kuccps-canvas);
             color: var(--kuccps-ink);
-            font-family: Inter, "Segoe UI", system-ui, sans-serif;
+            font-family: Inter, "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
             font-size: 16px;
             line-height: 1.55;
+            font-weight: 450;
+            letter-spacing: -.008em;
         }
-        .container { width: min(100% - 2rem, 1160px); }
-        .container.py-4 { padding-top: clamp(1rem, 3vw, 2.5rem) !important; }
+        .container { width: min(100% - 2rem, 1000px); }
+        .container.py-4 { padding-top: clamp(.75rem, 2vw, 1.5rem) !important; }
         .card {
             border: 1px solid rgba(23,33,43,.07);
-            border-radius: 18px;
-            box-shadow: 0 12px 36px rgba(23,33,43,.07);
-            margin-bottom: 1.5rem;
+            border-radius: 16px;
+            box-shadow: 0 8px 26px rgba(23,33,43,.065);
+            margin-bottom: 1.1rem;
         }
         .card-header {
-            padding: clamp(1.25rem, 4vw, 2.4rem);
-            border-radius: 18px 18px 0 0 !important;
+            padding: clamp(1rem, 3vw, 1.65rem) clamp(1rem, 3vw, 1.8rem);
+            border-radius: 16px 16px 0 0 !important;
             background: linear-gradient(120deg, var(--kuccps-red-deep), var(--kuccps-red));
         }
-        .card-header h1 { font-size: clamp(1.55rem, 4vw, 2.35rem); line-height: 1.18; text-shadow: none; }
+        .card-header h1 { display: inline-block; font-size: clamp(1.45rem, 3.5vw, 2.05rem); line-height: 1.18; text-shadow: none; animation: titleFloat 3.2s ease-in-out infinite; }
+        @keyframes titleFloat { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
         .card-header p { color: rgba(255,255,255,.88); }
-        .card-body { padding: clamp(1rem, 3vw, 2rem) !important; }
-        .step-indicator { margin: 0 auto 1.75rem; max-width: 850px; }
-        .step-number { width: 40px; height: 40px; display: grid; place-items: center; }
+        .card-body { padding: clamp(.9rem, 2.5vw, 1.4rem) !important; }
+        .step-indicator { margin: 0 auto 1.2rem; max-width: 760px; }
+        .step-number { width: 36px; height: 36px; display: grid; place-items: center; }
         .step-label { font-size: .9rem; font-weight: 600; }
         .subject-category {
             border: 1px solid var(--kuccps-border);
             border-left: 4px solid var(--kuccps-red);
-            border-radius: 14px;
-            padding: clamp(1rem, 2.3vw, 1.5rem);
-            margin-bottom: 1rem;
+            border-radius: 12px;
+            padding: clamp(.8rem, 1.8vw, 1.1rem);
+            margin-bottom: .7rem;
             box-shadow: 0 3px 12px rgba(23,33,43,.035);
         }
         .subject-category:hover { transform: translateY(-1px); box-shadow: 0 8px 20px rgba(23,33,43,.08); }
-        .category-title { font-size: 1.15rem; padding-bottom: .7rem; margin-bottom: 1.1rem; border-bottom-width: 2px; }
+        .category-title { font-size: 1.05rem; padding-bottom: .55rem; margin-bottom: .75rem; border-bottom-width: 2px; }
         .category-title i { color: var(--kuccps-red); background: #f9e8e9; }
         .form-label { color: var(--kuccps-ink); font-size: .94rem; font-weight: 650; }
         .form-select, .form-control {
@@ -812,11 +772,23 @@
         .alert { border-radius: 12px; }
         .results-container, .cluster-card { border-radius: 14px; }
         .table-responsive { border-radius: 12px; }
-        .modal-content { border: 0; border-radius: 16px; box-shadow: 0 22px 70px rgba(13,22,32,.24); overflow: hidden; }
+        .modal-content { border: 1px solid rgba(23,33,43,.08); border-radius: 16px; box-shadow: 0 22px 70px rgba(13,22,32,.24); overflow: hidden; }
         .modal-header { padding: 1rem 1.25rem; }
         .modal-body { padding: clamp(1rem, 3vw, 1.5rem); }
-        .help-icon { appearance: none; border: 0; padding: 0; width: 52px; height: 52px; right: max(1rem, env(safe-area-inset-right)); bottom: max(1rem, env(safe-area-inset-bottom)); }
-        .help-icon i { font-size: 22px; }
+        #paymentIssueModal .modal-dialog { max-width: 480px; }
+        #paymentIssueModal .modal-header { background: linear-gradient(120deg, var(--kuccps-red-deep), var(--kuccps-red)); color: #fff; }
+        #paymentIssueModal .modal-title { font-size: 1.1rem; font-weight: 700; }
+        #paymentIssueModal .alert { font-size: .9rem; padding: .75rem .85rem; }
+        #paymentIssueModal .issue-intro { margin-bottom: 1rem; color: var(--kuccps-muted); font-size: .92rem; }
+        #paymentIssueModal .form-label { margin-bottom: .35rem; font-size: .88rem; }
+        #paymentIssueModal .form-text { font-size: .78rem; }
+        #paymentIssueModal .issue-field { margin-bottom: .9rem; }
+        #paymentIssueModal .issue-actions { display: grid; grid-template-columns: 1fr auto; gap: .65rem; margin-top: 1rem; }
+        #paymentIssueModal .issue-actions .btn { padding-inline: 1rem; }
+        #issueSuccessModal .modal-header { background: linear-gradient(120deg, var(--kuccps-red-deep), var(--kuccps-red)); color: #fff; }
+        .payment-help-fab { position: fixed; z-index: 999; right: max(1rem, env(safe-area-inset-right)); bottom: max(1rem, env(safe-area-inset-bottom)); display: inline-flex; align-items: center; gap: .55rem; min-height: 46px; padding: .65rem 1rem; border: 1px solid rgba(255,255,255,.75); border-radius: 999px; background: var(--kuccps-red); color: #fff; box-shadow: 0 5px 18px rgba(113,19,26,.27); font-size: .88rem; font-weight: 700; transition: transform .18s ease, background-color .18s ease, box-shadow .18s ease; }
+        .payment-help-fab:hover { transform: translateY(-2px); background: var(--kuccps-red-deep); color: #fff; box-shadow: 0 8px 22px rgba(113,19,26,.3); }
+        .payment-help-fab i { font-size: 1rem; }
         .sample-btn { left: max(1rem, env(safe-area-inset-left)); right: auto; bottom: max(1rem, env(safe-area-inset-bottom)); z-index: 999; }
         :where(a, button, input, select, textarea, [tabindex]):focus-visible { outline: 3px solid var(--kuccps-ring) !important; outline-offset: 3px; }
         .skip-link { position: fixed; left: 1rem; top: .75rem; z-index: 2000; padding: .7rem 1rem; color: #fff; background: var(--kuccps-red-deep); border-radius: 8px; transform: translateY(-160%); }
@@ -831,14 +803,6 @@
         .subject-count { flex: 0 0 auto; margin-left: auto; padding: .2rem .55rem; border-radius: 99px; background: #f1f3f5; color: #52606d; font-size: .75rem; font-weight: 650; }
         .subject-group > summary .subject-count { margin-left: .25rem; }
         .subject-group > summary::after { margin-left: .25rem; }
-        .cluster-ticker { display: flex; align-items: center; gap: .8rem; overflow: hidden; min-height: 46px; margin: .25rem 0 1.5rem; padding: 0 .85rem; border: 1px solid #eed7d9; border-radius: 11px; background: #fff8f8; color: #71131a; }
-        .cluster-ticker-label { flex: 0 0 auto; display: inline-flex; align-items: center; gap: .45rem; font-size: .77rem; font-weight: 750; white-space: nowrap; }
-        .ticker-window { min-width: 0; flex: 1; overflow: hidden; mask-image: linear-gradient(90deg, transparent, #000 3%, #000 97%, transparent); }
-        .ticker-track { display: flex; width: max-content; animation: cluster-ticker-scroll 30s linear infinite; will-change: transform; }
-        .ticker-track span { flex: 0 0 auto; padding-right: 2rem; font-size: .84rem; font-weight: 600; white-space: nowrap; }
-        .ticker-toggle { flex: 0 0 auto; min-width: 38px; min-height: 36px; padding: .3rem .5rem; border: 1px solid #d8b8bb; border-radius: 8px; color: #71131a; background: white; }
-        @keyframes cluster-ticker-scroll { from { transform: translateX(0); } to { transform: translateX(-50%); } }
-        @media (prefers-reduced-motion: reduce) { .ticker-track { animation: none; } }
         @media (max-width: 767.98px) {
             .container { width: min(100% - 1rem, 100%); padding-left: .25rem; padding-right: .25rem; }
             .card { border-radius: 14px; }
@@ -855,12 +819,14 @@
             .form-select, .form-control { font-size: 16px; }
             .table { min-width: 600px; }
             .sample-btn { bottom: max(.75rem, env(safe-area-inset-bottom)); padding: .65rem .9rem; font-size: .82rem; }
-            .help-icon { bottom: max(.75rem, env(safe-area-inset-bottom)); }
+            .payment-help-fab { bottom: max(.75rem, env(safe-area-inset-bottom)); padding: .6rem .8rem; font-size: .8rem; }
             .modal-dialog { margin: .5rem; }
+            #paymentIssueModal .issue-actions { grid-template-columns: 1fr; }
         }
         @media (max-width: 380px) {
             .step-label { font-size: .66rem; }
-            .sample-btn { max-width: 58vw; white-space: normal; line-height: 1.15; }
+            .sample-btn { max-width: 46vw; white-space: normal; line-height: 1.15; }
+            .payment-help-fab { max-width: 46vw; white-space: nowrap; }
         }
         @media (prefers-reduced-motion: reduce) {
             *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
@@ -979,9 +945,9 @@
         </div>
     </div>
 <!-- Help Icon -->
-<button type="button" class="help-icon" onclick="showPaymentIssueModal()" aria-label="Report a payment issue">
-    <i class="fas fa-question" aria-hidden="true"></i>
-    <span class="report-badge">!</span>
+<button type="button" class="payment-help-fab" onclick="showPaymentIssueModal()" aria-label="Get help with a payment">
+    <i class="fas fa-headset" aria-hidden="true"></i>
+    <span>Payment help</span>
 </button>
 
 <!-- Payment Issue Report Modal -->
@@ -989,20 +955,14 @@
     <div class="modal-dialog modal-md">
         <div class="modal-content">
             <div class="modal-header">
-                <h5 class="modal-title">
-                    <i class="fas fa-headset me-2"></i> Experienced Payment Issues?
-                </h5>
+                <h5 class="modal-title"><i class="fas fa-headset me-2" aria-hidden="true"></i>Payment help</h5>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body">
-                <div class="alert alert-info mb-3">
-                    <i class="fas fa-info-circle me-2"></i>
-                    If you made a payment but didn't receive your results, please submit your details below. 
-                    Our support team will verify and activate your account within 6 hours.
-                </div>
+                <p class="issue-intro">Paid but still waiting for your results? Share the payment details below so we can check the transaction.</p>
                 
                 <form id="paymentIssueForm" enctype="multipart/form-data">
-                    <div class="mb-3">
+                    <div class="issue-field">
                         <label class="form-label" for="issue_kcse_index">
                             <i class="fas fa-id-card me-1"></i> Paybill account number used for payment *
                         </label>
@@ -1011,7 +971,7 @@
                         <div class="form-text">Enter it exactly as it appears after “account” in the M-Pesa message.</div>
                     </div>
                     
-                    <div class="mb-3">
+                    <div class="issue-field">
                         <label class="form-label" for="issue_email">
                             <i class="fas fa-envelope me-1"></i> Email Address *
                         </label>
@@ -1019,7 +979,7 @@
                                placeholder="your.email@example.com" required>
                     </div>
                     
-                    <div class="mb-3">
+                    <div class="issue-field">
                         <label class="form-label" for="issue_mpesa_receipt">
                             <i class="fas fa-receipt me-1"></i> M-Pesa Receipt Number *
                         </label>
@@ -1028,31 +988,29 @@
                         <div class="form-text">10-digit code from your M-Pesa confirmation message</div>
                     </div>
                     
-                    <div class="mb-3">
+                    <div class="issue-field">
                         <label class="form-label" for="issue_screenshot">
                             <i class="fas fa-image me-1"></i> Screenshot of M-Pesa Message (only if needed)
                         </label>
                         <label class="file-input-label" for="issue_screenshot">
-                            <i class="fas fa-cloud-upload-alt fa-2x mb-2"></i>
-                            <div>Click to upload screenshot</div>
-                            <small class="text-muted">PNG, JPG up to 5MB</small>
+                            <i class="fas fa-cloud-upload-alt me-2" aria-hidden="true"></i>
+                            <span>Attach a screenshot (optional)</span>
+                            <small class="d-block text-muted mt-1">PNG or JPG, up to 5 MB</small>
                         </label>
                         <input type="file" id="issue_screenshot" class="visually-hidden" accept="image/png,image/jpeg,image/webp,image/gif">
                         <div id="screenshotPreview" class="mt-2"></div>
                     </div>
                     
-                    <div class="alert alert-warning mb-3">
+                    <div class="alert alert-light border mb-3">
                         <i class="fas fa-clock me-2"></i>
                         <strong>What happens next:</strong> We check the receipt and Paybill account with Safaricom. If the amount or account cannot be confirmed automatically, staff will review the report. Add a screenshot to help with manual review.
                     </div>
                     
-                    <div class="d-grid gap-2">
+                    <div class="issue-actions">
                         <button type="submit" class="btn btn-primary" id="submitIssueBtn">
-                            <i class="fas fa-paper-plane me-2"></i> Submit Payment Issue Report
+                            <i class="fas fa-shield-alt me-2" aria-hidden="true"></i>Check my payment
                         </button>
-                        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">
-                            Cancel
-                        </button>
+                        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button>
                     </div>
                 </form>
             </div>
@@ -1279,13 +1237,6 @@
                 <!-- Grades Form -->
                 <form id="gradesForm">
                     <h3 class="mb-4"><i class="fas fa-book-open" style="color: var(--kuccps-red);"></i> Step 1: Enter KCSE Grades</h3>
-                    <div class="cluster-ticker" role="group" aria-label="Moving calculator highlights">
-                        <span class="cluster-ticker-label"><i class="fas fa-sparkles" aria-hidden="true"></i> STUDENT TOOLKIT</span>
-                        <div class="ticker-window" aria-hidden="true">
-                            <div class="ticker-track"><span>KCSE CLUSTER POINTS CALCULATOR&nbsp; • &nbsp;18 SUBJECT CLUSTERS&nbsp; • &nbsp;SCIENCES&nbsp; • &nbsp;HUMANITIES&nbsp; • &nbsp;TECHNICAL SUBJECTS&nbsp; • &nbsp;ESTIMATE YOUR OPTIONS&nbsp; • &nbsp;</span><span>KCSE CLUSTER POINTS CALCULATOR&nbsp; • &nbsp;18 SUBJECT CLUSTERS&nbsp; • &nbsp;SCIENCES&nbsp; • &nbsp;HUMANITIES&nbsp; • &nbsp;TECHNICAL SUBJECTS&nbsp; • &nbsp;ESTIMATE YOUR OPTIONS&nbsp; • &nbsp;</span></div>
-                        </div>
-                        <button type="button" class="ticker-toggle" id="tickerToggle" aria-label="Pause scrolling highlights" aria-pressed="false"><i class="fas fa-pause" aria-hidden="true"></i></button>
-                    </div>
                     <div class="alert alert-light border mb-4">
                         <p class="mb-2">Enter grades for the subjects you sat. Leave the rest blank. You need at least seven grades for an estimate.</p>
                         <div class="mb-3">
@@ -2107,25 +2058,6 @@
             });
         });
     });
-
-    const tickerTrack = document.querySelector('.ticker-track');
-    const tickerToggle = document.getElementById('tickerToggle');
-    if (tickerTrack && tickerToggle) {
-        const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-        const syncTickerControl = () => {
-            const paused = reducedMotion.matches || tickerTrack.style.animationPlayState === 'paused';
-            tickerToggle.setAttribute('aria-pressed', String(paused));
-            tickerToggle.setAttribute('aria-label', paused ? 'Play scrolling highlights' : 'Pause scrolling highlights');
-            tickerToggle.innerHTML = `<i class="fas ${paused ? 'fa-play' : 'fa-pause'}" aria-hidden="true"></i>`;
-            tickerToggle.disabled = reducedMotion.matches;
-        };
-        tickerToggle.addEventListener('click', () => {
-            tickerTrack.style.animationPlayState = tickerTrack.style.animationPlayState === 'paused' ? 'running' : 'paused';
-            syncTickerControl();
-        });
-        reducedMotion.addEventListener?.('change', syncTickerControl);
-        syncTickerControl();
-    }
 
     // Global variables
     let paymentCheckInterval = null;
