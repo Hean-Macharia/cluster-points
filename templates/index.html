@@ -1004,11 +1004,11 @@
                 <form id="paymentIssueForm" enctype="multipart/form-data">
                     <div class="mb-3">
                         <label class="form-label" for="issue_kcse_index">
-                            <i class="fas fa-id-card me-1"></i> KCSE Index Number *
+                            <i class="fas fa-id-card me-1"></i> Paybill account number used for payment *
                         </label>
                         <input type="text" class="form-control" id="issue_kcse_index" 
-                               placeholder="12345678912/2024" required>
-                        <div class="form-text">Format: 11 digits followed by /year</div>
+                               placeholder="54673894837/6526" required>
+                        <div class="form-text">Enter it exactly as it appears after “account” in the M-Pesa message.</div>
                     </div>
                     
                     <div class="mb-3">
@@ -1043,7 +1043,7 @@
                     
                     <div class="alert alert-warning mb-3">
                         <i class="fas fa-clock me-2"></i>
-                        <strong>What happens next:</strong> We first check the receipt against completed payments. If it cannot be matched, staff will review your screenshot. You can check the report status below.
+                        <strong>What happens next:</strong> We check the receipt and Paybill account with Safaricom. If the amount or account cannot be confirmed automatically, staff will review the report. Add a screenshot to help with manual review.
                     </div>
                     
                     <div class="d-grid gap-2">
@@ -2145,6 +2145,19 @@
     document.addEventListener('DOMContentLoaded', function() {
         checkPaymentStatusOnLoad();
         updateUI();
+        const issueId = new URLSearchParams(window.location.search).get('payment_issue_id');
+        if (issueId) {
+            window.currentPaymentIssueId = issueId;
+            window.currentPaymentIssueDetails = null;
+            window.issueResultResumed = false;
+            document.getElementById('issueSuccessTitle').textContent = 'Checking payment report';
+            document.getElementById('issueSuccessMessage').textContent = 'Loading the latest Safaricom payment check.';
+            document.getElementById('issueStatusWrap').hidden = false;
+            document.getElementById('checkIssueStatusBtn').hidden = false;
+            new bootstrap.Modal(document.getElementById('issueSuccessModal')).show();
+            checkPaymentIssueStatus();
+            issueStatusInterval = setInterval(checkPaymentIssueStatus, 15000);
+        }
     });
 
     // Check if user has already paid when page loads
@@ -2158,6 +2171,7 @@
             
             if (data.success && data.payment_status === 'completed') {
                 hasPaid = true;
+                userData = {kcse_index: data.kcse_index, email: data.email, payment_method: 'mpesa'};
                 showUserStatusBar(data);
             } else {
                 hasPaid = false;
@@ -2282,10 +2296,21 @@ async function checkPaymentIssueStatus() {
         if (data.can_calculate && !window.issueResultResumed) {
             window.issueResultResumed = true;
             if (issueStatusInterval) clearInterval(issueStatusInterval);
-            userData = {...(window.currentPaymentIssueDetails || {}), payment_method: 'mpesa'};
+            let details = window.currentPaymentIssueDetails;
+            if (!details) {
+                try {
+                    const accountResponse = await fetch('/my_results', {credentials: 'same-origin'});
+                    const accountData = await accountResponse.json();
+                    if (accountData.success) details = {kcse_index: accountData.kcse_index, email: accountData.email};
+                } catch (error) { console.warn('Could not load the verified calculator account.', error); }
+            }
+            userData = {...(details || {}), payment_method: 'mpesa'};
+            hasPaid = true;
             if (sessionStorage.getItem('grades')) {
                 bootstrap.Modal.getInstance(document.getElementById('issueSuccessModal'))?.hide();
                 await calculatePointsAfterPayment();
+            } else {
+                document.getElementById('issueSuccessMessage').textContent = `${data.message} Enter your grades to use this one-time access.`;
             }
         }
         if (data.status === 'approved' || data.status === 'auto_resolved') {
@@ -3166,8 +3191,13 @@ async function checkPendingActivation() {
         // Update step indicator
         updateStepIndicator(2);
         
-        // Show user details modal (Step 2)
-        showUserDetailsModal();
+        if (hasPaid) {
+            updateStepIndicator(3);
+            await calculatePointsAfterPayment();
+        } else {
+            // Show user details modal (Step 2)
+            showUserDetailsModal();
+        }
     });
 
     // Handle retrieve form submission

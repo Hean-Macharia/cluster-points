@@ -28,6 +28,9 @@ import threading
 import smtplib
 import ssl
 import mimetypes
+import hashlib
+import hmac
+from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
 from html import escape as html_escape
 from bson.binary import Binary
 from email.message import EmailMessage
@@ -179,6 +182,62 @@ MPESA_CONFIG = {
     'environment': os.getenv('MPESA_ENVIRONMENT', 'production')
 }
 
+MPESA_STATUS_CONFIG = {
+    'initiator': os.getenv('MPESA_TRANSACTION_STATUS_INITIATOR') or os.getenv('MPESA_STATUS_INITIATOR'),
+    'security_credential': os.getenv('MPESA_TRANSACTION_STATUS_SECURITY_CREDENTIAL') or os.getenv('MPESA_STATUS_SECURITY_CREDENTIAL'),
+    'identifier_type': os.getenv('MPESA_TRANSACTION_STATUS_IDENTIFIER_TYPE') or os.getenv('MPESA_STATUS_IDENTIFIER_TYPE', '4'),
+    'party_a': os.getenv('MPESA_TRANSACTION_STATUS_PARTY_A') or os.getenv('MPESA_STATUS_PARTY_A') or os.getenv('MPESA_BUSINESS_SHORTCODE'),
+    'result_url': os.getenv('MPESA_TRANSACTION_STATUS_RESULTS_URL') or os.getenv('MPESA_TRANSACTION_STATUS_RESULT_URL') or os.getenv('MPESA_STATUS_RESULT_URL'),
+    'timeout_url': os.getenv('MPESA_TRANSACTION_STATUS_TIMEOUT_URL') or os.getenv('MPESA_STATUS_TIMEOUT_URL')
+}
+
+def mpesa_status_is_configured():
+    return all(MPESA_STATUS_CONFIG.values())
+
+def mpesa_status_callback_token(issue_id):
+    message = f'mpesa-transaction-status-result-v1:{issue_id}'.encode('utf-8')
+    return hmac.new(str(app.secret_key).encode('utf-8'), message, hashlib.sha256).hexdigest()
+
+def secure_callback_url(url, issue_id):
+    parts = urlsplit(url)
+    if parts.scheme.lower() != 'https':
+        raise ValueError('Safaricom callback URLs must use HTTPS.')
+    query = dict(parse_qsl(parts.query, keep_blank_values=True))
+    query['callback_issue_id'] = issue_id
+    query['callback_token'] = mpesa_status_callback_token(issue_id)
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))
+
+def request_mpesa_transaction_status(receipt, issue_id):
+    """Submit an async Safaricom receipt check; access waits for protected results callback."""
+    if not mpesa_status_is_configured():
+        return {'accepted': False, 'error': 'M-Pesa Transaction Status settings are incomplete.'}
+    base = 'https://sandbox.safaricom.co.ke' if MPESA_CONFIG['environment'] == 'sandbox' else 'https://api.safaricom.co.ke'
+    payload = {
+        'Initiator': MPESA_STATUS_CONFIG['initiator'],
+        'SecurityCredential': MPESA_STATUS_CONFIG['security_credential'],
+        'CommandID': 'TransactionStatusQuery',
+        'TransactionID': receipt,
+        'PartyA': MPESA_STATUS_CONFIG['party_a'],
+        'IdentifierType': MPESA_STATUS_CONFIG['identifier_type'],
+        'ResultURL': secure_callback_url(MPESA_STATUS_CONFIG['result_url'], issue_id),
+        'QueueTimeOutURL': secure_callback_url(MPESA_STATUS_CONFIG['timeout_url'], issue_id),
+        'Remarks': 'Verify cluster calculator payment',
+        'Occasion': issue_id[:20]
+    }
+    token = generate_access_token()
+    response = requests.post(
+        f'{base}/mpesa/transactionstatus/v1/query', json=payload,
+        headers={'Authorization': f'Bearer {token}'}, timeout=25
+    )
+    response.raise_for_status()
+    result = response.json()
+    if str(result.get('ResponseCode')) != '0':
+        return {'accepted': False, 'error': result.get('ResponseDescription') or result.get('errorMessage') or 'Safaricom did not accept the status query.'}
+    if not (result.get('ConversationID') or result.get('OriginatorConversationID')):
+        return {'accepted': False, 'error': 'Safaricom accepted the query without a correlatable conversation ID.'}
+    return {'accepted': True, 'conversation_id': result.get('ConversationID'),
+            'originator_conversation_id': result.get('OriginatorConversationID')}
+
 
 # Payment settings
 PAYMENT_AMOUNT = int(os.getenv('PAYMENT_AMOUNT', 100))
@@ -197,6 +256,15 @@ def validate_kcse_index(kcse_index):
         if 1980 <= year <= current_year + 1:
             return True, "Valid KCSE index"
     return False, "Invalid KCSE index format. Use: 12345678912/2024"
+
+def normalize_payment_account(account_number):
+    return re.sub(r'\s+', '', str(account_number or '')).upper()
+
+def validate_payment_account(account_number):
+    normalized = normalize_payment_account(account_number)
+    if re.fullmatch(r'[A-Z0-9][A-Z0-9/._-]{5,31}', normalized):
+        return True, normalized
+    return False, 'Enter the Paybill account number exactly as shown in the M-Pesa message.'
 
 def validate_phone_number(phone):
     phone = str(phone).strip().replace(' ', '').replace('-', '').replace('+', '')
@@ -942,6 +1010,22 @@ def calculate():
             'top_7_subjects': [{'subject': s, 'points': p} for s, p in top_7_subjects],
             'calculated_at': datetime.now()
         }
+
+        recovery_remaining = user.get('payment_issue_recovery_remaining')
+        if recovery_remaining is not None:
+            try:
+                recovery_remaining = int(recovery_remaining)
+            except (TypeError, ValueError):
+                recovery_remaining = 0
+            if recovery_remaining < 1:
+                return jsonify({'success': False, 'error': 'Your one-time payment recovery calculation has already been used.'}), 403
+            claim = users_collection.update_one(
+                {'user_id': session['user_id'], 'payment_issue_recovery_remaining': {'$gt': 0}},
+                {'$inc': {'payment_issue_recovery_remaining': -1},
+                 '$set': {'payment_issue_recovery_consumed_at': datetime.now()}}
+            )
+            if not claim or claim.modified_count != 1:
+                return jsonify({'success': False, 'error': 'Your one-time payment recovery calculation has already been used.'}), 403
         
         results_collection.insert_one(result_data)
         email_sent = False
@@ -1147,7 +1231,7 @@ def admin_stats():
         auto_resolved_issues = 0
         try:
             if db is not None and hasattr(payment_issues_collection, 'count_documents'):
-                pending_issues = payment_issues_collection.count_documents({'status': 'pending'})
+                pending_issues = payment_issues_collection.count_documents({'status': {'$in': ['pending', 'checking', 'processing']}})
                 auto_resolved_issues = payment_issues_collection.count_documents({'status': 'auto_resolved'})
         except:
             pass
@@ -1395,7 +1479,8 @@ def activate_verified_user(payment, kcse_index, email, receipt):
             'email': email, 'created_at': now, 'payment_status': 'completed',
             'payment_receipt': receipt, 'manual_activation': False,
             'payment_verified_by': 'matched_completed_mpesa_transaction',
-            'payment_verified_at': now
+            'payment_verified_at': now,
+            'payment_issue_recovery_remaining': 1
         })
         user = users_collection.find_one({'user_id': payment['user_id']}) or {
             'user_id': payment['user_id'], 'kcse_index': kcse_index, 'email': email
@@ -1406,7 +1491,8 @@ def activate_verified_user(payment, kcse_index, email, receipt):
             {'$set': {
                 'payment_status': 'completed', 'payment_receipt': receipt,
                 'payment_verified_by': 'matched_completed_mpesa_transaction',
-                'payment_verified_at': now, 'updated_at': now
+                'payment_verified_at': now, 'updated_at': now,
+                'payment_issue_recovery_remaining': 1
             }}
         )
     return user
@@ -1415,7 +1501,7 @@ def activate_verified_user(payment, kcse_index, email, receipt):
 def report_payment_issue():
     """Handle user payment issue reports"""
     try:
-        kcse_index = request.form.get('kcse_index', '').strip()
+        kcse_index = normalize_payment_account(request.form.get('kcse_index', ''))
         email = request.form.get('email', '').strip().lower()
         mpesa_receipt = request.form.get('mpesa_receipt', '').strip().upper()
         
@@ -1423,7 +1509,7 @@ def report_payment_issue():
         if not kcse_index or not email or not mpesa_receipt:
             return jsonify({'success': False, 'error': 'All fields are required'}), 400
         
-        is_valid_index, index_msg = validate_kcse_index(kcse_index)
+        is_valid_index, index_msg = validate_payment_account(kcse_index)
         if not is_valid_index:
             return jsonify({'success': False, 'error': index_msg}), 400
         
@@ -1485,6 +1571,7 @@ def report_payment_issue():
         issue_data = {
             'issue_id': issue_id,
             'kcse_index': kcse_index,
+            'payment_account': kcse_index,
             'email': email,
             'mpesa_receipt': mpesa_receipt,
             'screenshot_path': filepath,
@@ -1494,6 +1581,7 @@ def report_payment_issue():
             'status': 'auto_resolved' if verified_payment else ('checking' if mpesa_status_is_configured() else 'pending'),
             'reported_at': datetime.now(),
             'resolved_at': datetime.now() if verified_payment else None,
+            'resolved_user_id': verified_payment.get('user_id') if verified_payment else None,
             'resolution_source': 'verified_completed_mpesa_transaction' if verified_payment else None,
             'matched_payment_id': str(verified_payment.get('_id')) if verified_payment else None,
             'approved_at': None,
@@ -1513,10 +1601,10 @@ def report_payment_issue():
             session['user_id'] = verified_payment['user_id']
             session['kcse_index'] = kcse_index
             session['email'] = user.get('email') or email
-            email_sent = send_approval_email(email, kcse_index, mpesa_receipt)
+            email_sent = send_approval_email(email, kcse_index, mpesa_receipt, issue_id)
             return jsonify({
                 'success': True, 'status': 'auto_resolved',
-                'message': 'Completed payment verified. Your account is active and your results can now be calculated.',
+                'message': 'Completed payment verified. You have one calculation available to resubmit your grades.',
                 'issue_id': issue_id, 'can_calculate': True,
                 'user_id': verified_payment['user_id'], 'email_sent': email_sent
             })
@@ -1563,7 +1651,7 @@ def admin_get_payment_issues():
     try:
         requested_status = request.args.get('status', 'pending')
         issue_filter = {'status': requested_status} if requested_status != 'all' else {
-            'status': {'$in': ['pending', 'processing', 'auto_resolved', 'approved', 'rejected']}
+            'status': {'$in': ['pending', 'checking', 'processing', 'auto_resolved', 'approved', 'rejected']}
         }
         issues = list(payment_issues_collection.find(
             issue_filter,
@@ -1623,7 +1711,7 @@ def admin_approve_payment_issue(issue_id):
                         'admin_notes': admin_notes
                     }}
                 )
-                send_approval_email(email, kcse_index, mpesa_receipt)
+                send_approval_email(email, kcse_index, mpesa_receipt, issue_id)
                 return jsonify({
                     'success': True, 'status': 'auto_resolved',
                     'message': f'Existing M-Pesa payment verified for {kcse_index}. No duplicate payment record was created.',
@@ -1645,7 +1733,8 @@ def admin_approve_payment_issue(issue_id):
                         'manual_activation': True,
                         'activated_at': datetime.now(),
                         'payment_verified_by': 'admin',
-                        'payment_verified_at': datetime.now()
+                        'payment_verified_at': datetime.now(),
+                        'payment_issue_recovery_remaining': 1
                     }}
                 )
             else:
@@ -1661,7 +1750,8 @@ def admin_approve_payment_issue(issue_id):
                     'manual_activation': True,
                     'activated_at': datetime.now(),
                     'payment_verified_by': 'admin',
-                    'payment_verified_at': datetime.now()
+                    'payment_verified_at': datetime.now(),
+                    'payment_issue_recovery_remaining': 1
                 })
             
             # Add payment record
@@ -1692,7 +1782,7 @@ def admin_approve_payment_issue(issue_id):
             
             # Send approval email
             try:
-                send_approval_email(email, kcse_index, mpesa_receipt)
+                send_approval_email(email, kcse_index, mpesa_receipt, issue_id)
             except Exception as e:
                 logger.error(f"Failed to send approval email: {e}")
             
@@ -1819,20 +1909,180 @@ def public_payment_issue_status(issue_id):
             session['user_id'] = resolved_user['user_id']
             session['kcse_index'] = resolved_user.get('kcse_index')
             session['email'] = resolved_user.get('email') or issue.get('email')
-            can_calculate = True
+            can_calculate = int(resolved_user.get('payment_issue_recovery_remaining', 0) or 0) > 0
     statuses = {
         'checking': 'Safaricom is checking the M-Pesa receipt. This usually takes a short time.',
         'pending': 'Your report is waiting for staff review.',
-        'auto_resolved': 'Your completed payment was matched and your account is active.',
-        'approved': 'Your report was approved and your account is active.',
+        'auto_resolved': 'Your payment was verified. One calculation is available to resubmit your grades.',
+        'approved': 'Your report was approved. One calculation is available to resubmit your grades.',
         'rejected': issue.get('admin_notes') or 'Your report was reviewed. Contact support if you still need help.'
     }
     return jsonify({
         'success': True,
         'status': issue.get('status'),
-        'message': statuses.get(issue.get('status'), 'Your report is being processed.'),
+        'message': ('Your one-time recovery calculation has already been used.'
+                    if issue.get('status') in ('auto_resolved', 'approved') and not can_calculate
+                    else statuses.get(issue.get('status'), 'Your report is being processed.')),
         'can_calculate': can_calculate
     })
+
+def find_status_issue(result):
+    conversation_id = result.get('ConversationID')
+    originator_id = result.get('OriginatorConversationID')
+    query = {'status': 'checking', '$or': []}
+    if conversation_id:
+        query['$or'].append({'status_check_conversation_id': conversation_id})
+    if originator_id:
+        query['$or'].append({'status_check_originator_conversation_id': originator_id})
+    if not query['$or']:
+        return None
+    return payment_issues_collection.find_one(query)
+
+@app.route('/mpesa/transaction-status/result', methods=['POST'])
+def mpesa_transaction_status_result():
+    """Process only transaction results signed by this app's callback token."""
+    issue = None
+    try:
+        callback_issue_id = request.args.get('callback_issue_id', '')
+        submitted_token = request.args.get('callback_token', '')
+        expected_token = mpesa_status_callback_token(callback_issue_id)
+        if not hmac.compare_digest(submitted_token, expected_token):
+            return jsonify({'ResultCode': 1, 'ResultDesc': 'Invalid callback authorization'}), 403
+        payload = request.get_json(silent=True) or {}
+        result = payload.get('Result') or payload.get('result') or {}
+        issue = find_status_issue(result)
+        if not issue or issue.get('issue_id') != callback_issue_id:
+            return jsonify({'ResultCode': 0, 'ResultDesc': 'No pending matching query'}), 200
+        claim = payment_issues_collection.update_one(
+            {'issue_id': issue['issue_id'], 'status': 'checking'},
+            {'$set': {'status': 'processing', 'status_callback_received_at': datetime.now()}}
+        )
+        if not claim or claim.modified_count != 1:
+            return jsonify({'ResultCode': 0, 'ResultDesc': 'Query already processed'}), 200
+
+        parameters = result.get('ResultParameters') or {}
+        items = parameters.get('ResultParameter', []) if isinstance(parameters, dict) else []
+        values = {re.sub(r'[^a-z0-9]', '', str(item.get('Key', '')).lower()): item.get('Value')
+                  for item in items if isinstance(item, dict)}
+        receipt = str(values.get('receiptno') or values.get('transactionid') or result.get('TransactionID') or '').strip().upper()
+        account_ref = (values.get('billrefnumber') or values.get('billreferencenumber') or values.get('accountreference') or
+                       values.get('accountnumber') or values.get('reference') or
+                       result.get('BillRefNumber') or result.get('AccountReference') or
+                       result.get('AccountNumber') or result.get('Reference'))
+        account_ref = normalize_payment_account(account_ref) if account_ref else None
+        try:
+            amount = float(values.get('transactionamount', values.get('amount', 0)) or 0)
+        except (TypeError, ValueError):
+            amount = 0
+        transaction_state = str(values.get('transactionstatus') or '').strip().lower()
+        result_code = str(result.get('ResultCode', ''))
+
+        reasons = []
+        if result_code != '0' or (transaction_state and transaction_state not in ('completed', 'complete', 'success', 'successful')):
+            reasons.append('Safaricom did not confirm a completed transaction')
+        if receipt != issue.get('mpesa_receipt'):
+            reasons.append('receipt number did not match')
+        if amount < PAYMENT_AMOUNT:
+            reasons.append(f'payment amount was below the required Ksh {PAYMENT_AMOUNT}')
+        if not account_ref:
+            reasons.append('Safaricom did not return an account reference to match')
+        elif account_ref != normalize_payment_account(issue.get('payment_account') or issue.get('kcse_index')):
+            reasons.append('Paybill account number did not match')
+        if reasons:
+            note = 'Automatic check needs staff review: ' + '; '.join(reasons) + '.'
+            payment_issues_collection.update_one({'issue_id': issue['issue_id'], 'status': 'processing'}, {'$set': {
+                'status': 'pending', 'admin_notes': note, 'status_check_result_code': result_code,
+                'status_check_result_desc': str(result.get('ResultDesc', ''))[:300],
+                'status_check_completed_at': datetime.now()
+            }})
+            send_issue_email(issue['email'], 'We could not confirm your payment automatically',
+                             f'{note} Your report is available for staff review.')
+            return jsonify({'ResultCode': 0, 'ResultDesc': 'Report moved to staff review'}), 200
+
+        existing_payment = payments_collection.find_one({'mpesa_receipt': receipt, 'status': 'completed'})
+        if existing_payment:
+            verified_payment = find_verified_payment_for_issue(issue['kcse_index'], receipt)
+            if not verified_payment:
+                note = 'Receipt is already linked to a different account; staff review is required.'
+                payment_issues_collection.update_one({'issue_id': issue['issue_id'], 'status': 'processing'}, {'$set': {
+                    'status': 'pending', 'admin_notes': note, 'status_check_completed_at': datetime.now()
+                }})
+                return jsonify({'ResultCode': 0, 'ResultDesc': 'Report moved to staff review'}), 200
+            user = activate_verified_user(verified_payment, issue['kcse_index'], issue['email'], receipt)
+            if not user:
+                raise RuntimeError('Could not safely activate the verified account.')
+            user_id = verified_payment['user_id']
+            payment_id = str(verified_payment.get('_id'))
+        else:
+            user = users_collection.find_one({'kcse_index': issue['kcse_index']})
+            conflicting_email = users_collection.find_one({'email': issue['email']})
+            if conflicting_email and conflicting_email.get('kcse_index') not in (None, issue['kcse_index']):
+                note = 'Email is associated with a different account; staff review is required.'
+                payment_issues_collection.update_one({'issue_id': issue['issue_id'], 'status': 'processing'}, {'$set': {
+                    'status': 'pending', 'admin_notes': note, 'status_check_completed_at': datetime.now()
+                }})
+                return jsonify({'ResultCode': 0, 'ResultDesc': 'Report moved to staff review'}), 200
+            user_id = user.get('user_id') if user else str(uuid.uuid4())
+            now = datetime.now()
+            if user:
+                users_collection.update_one({'user_id': user_id}, {'$set': {
+                    'email': issue['email'], 'payment_status': 'completed', 'payment_receipt': receipt,
+                    'payment_verified_by': 'safaricom_transaction_status', 'payment_verified_at': now,
+                    'payment_issue_recovery_remaining': 1
+                }})
+            else:
+                users_collection.insert_one({
+                    'user_id': user_id, 'kcse_index': issue['kcse_index'], 'email': issue['email'],
+                    'created_at': now, 'payment_status': 'completed', 'payment_receipt': receipt,
+                    'manual_activation': False, 'payment_verified_by': 'safaricom_transaction_status',
+                    'payment_verified_at': now, 'payment_issue_recovery_remaining': 1
+                })
+            inserted = payments_collection.insert_one({
+                'transaction_id': str(uuid.uuid4()), 'user_id': user_id,
+                'kcse_index': issue['kcse_index'], 'mpesa_receipt': receipt,
+                'amount': amount, 'status': 'completed', 'manual_payment': False,
+                'verified_by': 'safaricom_transaction_status', 'payment_issue_id': issue['issue_id'],
+                'transaction_status_result': True, 'created_at': now
+            })
+            payment_id = str(inserted.inserted_id)
+
+        payment_issues_collection.update_one({'issue_id': issue['issue_id'], 'status': 'processing'}, {'$set': {
+            'status': 'auto_resolved', 'resolved_at': datetime.now(), 'resolved_user_id': user_id,
+            'matched_payment_id': payment_id, 'resolution_source': 'safaricom_transaction_status',
+            'status_check_result_code': result_code,
+            'status_check_result_desc': str(result.get('ResultDesc', ''))[:300],
+            'status_check_completed_at': datetime.now()
+        }})
+        send_approval_email(issue['email'], issue['kcse_index'], receipt, issue['issue_id'])
+        return jsonify({'ResultCode': 0, 'ResultDesc': 'Payment verified and one recovery calculation granted'}), 200
+    except Exception:
+        logger.exception('M-Pesa Transaction Status callback processing failed')
+        if issue:
+            try:
+                payment_issues_collection.update_one({'issue_id': issue['issue_id'], 'status': 'processing'}, {'$set': {
+                    'status': 'pending', 'admin_notes': 'Safaricom confirmation needs staff review.',
+                    'status_check_completed_at': datetime.now()
+                }})
+            except Exception:
+                logger.exception('Could not move failed callback to staff review')
+        return jsonify({'ResultCode': 1, 'ResultDesc': 'Callback processing failed'}), 500
+
+@app.route('/mpesa/transaction-status/timeout', methods=['POST'])
+def mpesa_transaction_status_timeout():
+    callback_issue_id = request.args.get('callback_issue_id', '')
+    submitted_token = request.args.get('callback_token', '')
+    if not hmac.compare_digest(submitted_token, mpesa_status_callback_token(callback_issue_id)):
+        return jsonify({'ResultCode': 1, 'ResultDesc': 'Invalid callback authorization'}), 403
+    result = (request.get_json(silent=True) or {}).get('Result', {})
+    issue = find_status_issue(result)
+    if issue and issue.get('issue_id') == callback_issue_id:
+        payment_issues_collection.update_one({'issue_id': issue['issue_id'], 'status': 'checking'}, {'$set': {
+            'status': 'pending', 'admin_notes': 'Safaricom status query timed out; staff review is required.',
+            'status_check_completed_at': datetime.now()
+        }})
+        send_issue_email(issue['email'], 'Payment verification is taking longer',
+                         'Safaricom did not return a result in time. Your report has been sent for staff review.')
+    return jsonify({'ResultCode': 0, 'ResultDesc': 'Timeout recorded'}), 200
 
 def send_issue_email(recipient, subject, body):
     brevo_key = os.getenv('BREVO_API_KEY')
@@ -1956,16 +2206,20 @@ def send_calculation_email(recipient, result_data):
     return send_issue_email(recipient, subject, body)
 
 def send_confirmation_email(email, kcse_index, issue_id):
-    status_url = request.url_root.rstrip('/') + url_for('public_payment_issue_status', issue_id=issue_id)
+    base_url = os.getenv('PUBLIC_BASE_URL', 'https://cluster-points-k2az.onrender.com').rstrip('/')
+    status_url = f'{base_url}/?payment_issue_id={issue_id}#gradesForm'
     return send_issue_email(
         email, 'Payment report received',
         f'We received a payment report for KCSE index {kcse_index}. Check its status at {status_url}'
     )
 
-def send_approval_email(email, kcse_index, mpesa_receipt):
+def send_approval_email(email, kcse_index, mpesa_receipt, issue_id=None):
+    base_url = os.getenv('PUBLIC_BASE_URL', 'https://cluster-points-k2az.onrender.com').rstrip('/')
+    next_step = (f' Open the calculator to use your one calculation: {base_url}/?payment_issue_id={issue_id}#gradesForm'
+                 if issue_id else f' Open the calculator: {base_url}/#gradesForm')
     return send_issue_email(
         email, 'Payment verified',
-        f'Payment receipt {mpesa_receipt} was verified for KCSE index {kcse_index}. Your calculator account is active.'
+        f'Payment receipt {mpesa_receipt} was verified for account {kcse_index}. You have one calculation available to resubmit your grades and receive your cluster point results.{next_step}'
     )
 
 def send_rejection_email(email, kcse_index, reason):
