@@ -48,6 +48,7 @@ app = Flask(__name__)
 app.config['SECRET_KEY'] = os.getenv('SECRET_KEY', 'dev-secret-key-change-this')
 app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(hours=24)
 app.config['MAX_CONTENT_LENGTH'] = 16 * 1024 * 1024  # 16MB max file size
+PUBLIC_BASE_URL = os.getenv('PUBLIC_BASE_URL', 'https://clusterpoints.studentsplacement.co.ke').rstrip('/')
 
 # MongoDB Configuration
 db = None
@@ -642,7 +643,7 @@ def index():
         slug = re.sub(r'[^a-z0-9]+', '-', cluster['description'].lower()).strip('-')
         guide_links.append({'id': cluster_id, 'name': cluster['description'],
                             'url': f'/guides/kuccps-cluster-{cluster_id}-{slug}'})
-    return render_template('index.html', guide_links=guide_links)
+    return render_template('index.html', guide_links=guide_links, public_base_url=PUBLIC_BASE_URL)
 
 @app.route('/guides/kuccps-cluster-<int:cluster_id>-<slug>')
 def cluster_guide(cluster_id, slug):
@@ -669,15 +670,15 @@ def cluster_guide(cluster_id, slug):
     return render_template(
         'cluster_guide.html', cluster_id=cluster_id, cluster=cluster, slots=slots,
         slug=expected_slug, entry_grades=EXAMPLE_ENTRY_GRADES[cluster_id],
-        canonical=request.url_root.rstrip('/') + request.path
+        canonical=PUBLIC_BASE_URL + request.path, public_base_url=PUBLIC_BASE_URL
     )
 
 @app.route('/sitemap.xml')
 def sitemap():
-    pages = [request.url_root.rstrip('/') + '/']
+    pages = [PUBLIC_BASE_URL + '/']
     for cluster_id, cluster in CLUSTERS.items():
         slug = re.sub(r'[^a-z0-9]+', '-', cluster['description'].lower()).strip('-')
-        pages.append(request.url_root.rstrip('/') + f'/guides/kuccps-cluster-{cluster_id}-{slug}')
+        pages.append(PUBLIC_BASE_URL + f'/guides/kuccps-cluster-{cluster_id}-{slug}')
     xml = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + ''.join(
         f'<url><loc>{url}</loc></url>' for url in pages) + '</urlset>'
     return Response(xml, mimetype='application/xml')
@@ -685,7 +686,7 @@ def sitemap():
 @app.route('/robots.txt')
 def robots():
     return Response('User-agent: *\nAllow: /\nDisallow: /admin/\nSitemap: ' +
-                    request.url_root.rstrip('/') + '/sitemap.xml\n', mimetype='text/plain')
+                    PUBLIC_BASE_URL + '/sitemap.xml\n', mimetype='text/plain')
 
 @app.route('/static/<path:filename>')
 def serve_static(filename):
@@ -2206,7 +2207,7 @@ def send_calculation_email(recipient, result_data):
     return send_issue_email(recipient, subject, body)
 
 def send_confirmation_email(email, kcse_index, issue_id):
-    base_url = os.getenv('PUBLIC_BASE_URL', 'https://cluster-points-k2az.onrender.com').rstrip('/')
+    base_url = PUBLIC_BASE_URL
     status_url = f'{base_url}/?payment_issue_id={issue_id}#gradesForm'
     return send_issue_email(
         email, 'Payment report received',
@@ -2214,7 +2215,7 @@ def send_confirmation_email(email, kcse_index, issue_id):
     )
 
 def send_approval_email(email, kcse_index, mpesa_receipt, issue_id=None):
-    base_url = os.getenv('PUBLIC_BASE_URL', 'https://cluster-points-k2az.onrender.com').rstrip('/')
+    base_url = PUBLIC_BASE_URL
     next_step = (f' Open the calculator to use your one calculation: {base_url}/?payment_issue_id={issue_id}#gradesForm'
                  if issue_id else f' Open the calculator: {base_url}/#gradesForm')
     return send_issue_email(
