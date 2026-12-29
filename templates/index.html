@@ -765,10 +765,25 @@
             box-shadow: 0 0 0 3px rgba(24,90,189,.17);
         }
         .form-text, .text-muted { color: var(--kuccps-muted) !important; }
-        .btn { min-height: 44px; font-weight: 650; border-radius: 10px; transition: transform .18s ease, box-shadow .18s ease, background-color .18s ease; }
+        .btn { min-height: 44px; padding: .55rem 1rem; font-size: .94rem; font-weight: 650; border-radius: 9px; transition: transform .18s ease, box-shadow .18s ease, background-color .18s ease; }
         .btn-primary, .btn-calculate, .btn-register { background: var(--kuccps-red); border-color: var(--kuccps-red); color: #fff; }
         .btn-primary:hover, .btn-calculate:hover:not(:disabled), .btn-register:hover { background: var(--kuccps-red-deep); border-color: var(--kuccps-red-deep); color: #fff; transform: translateY(-1px); }
-        .btn-calculate, .btn-reset, .btn-register, .btn-manual { padding: .8rem 1.4rem; letter-spacing: 0; }
+        .btn-outline-primary { color: var(--kuccps-red-deep); border-color: #b9797e; }
+        .btn-outline-primary:hover { color: #fff; border-color: var(--kuccps-red); background: var(--kuccps-red); }
+        .btn-calculate, .btn-reset, .btn-register, .btn-manual { padding: .6rem 1rem; letter-spacing: 0; }
+        .btn.btn-sm { min-height: 44px; padding: .35rem .75rem; font-size: .84rem; }
+        .retrieve-entry .retrieve-action { color: var(--kuccps-red-deep); border-color: #b9797e; }
+        .retrieve-entry .retrieve-action:hover { color: #fff; border-color: var(--kuccps-red); background: var(--kuccps-red); }
+        .retrieve-entry { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: 0 auto 1rem; padding: .8rem 1rem; border: 1px solid #e4d5b1; border-radius: 12px; background: linear-gradient(110deg, #fffdf8, #fff); }
+        .retrieve-entry-copy { display: flex; align-items: flex-start; gap: .75rem; min-width: 0; }
+        .retrieve-entry-icon { display: grid; place-items: center; flex: 0 0 36px; width: 36px; height: 36px; border-radius: 10px; background: #fff0c2; color: var(--kuccps-red-deep); }
+        .retrieve-entry h2 { margin: 0 0 .15rem; font-size: .98rem; font-weight: 700; }
+        .retrieve-entry p { margin: 0; color: var(--kuccps-muted); font-size: .84rem; }
+        .retrieve-entry .retrieve-action { flex: 0 0 auto; }
+        .calculator-actions { display: flex; justify-content: center; align-items: center; gap: .55rem; flex-wrap: wrap; margin: 1.25rem 0 1rem; }
+        .calculator-actions .btn { margin: 0 !important; }
+        .calculator-actions .btn-calculate { min-width: 195px; }
+        .site-footer { width: min(100% - 2rem, 1000px); margin: 0 auto 1rem; padding: 1rem .5rem; border-top: 1px solid var(--kuccps-border); color: var(--kuccps-muted); text-align: center; }
         .alert { border-radius: 12px; }
         .results-container, .cluster-card { border-radius: 14px; }
         .table-responsive { border-radius: 12px; }
@@ -815,13 +830,17 @@
             .step-label { font-size: .72rem; line-height: 1.2; }
             .step-line { top: 17px; }
             .subject-category { padding: 1rem; }
-            .btn-calculate, .btn-reset, .btn-register, .btn-manual { width: 100%; margin-bottom: .5rem; }
+            .btn-register, .btn-manual { width: 100%; margin-bottom: .5rem; }
+            .calculator-actions .btn-calculate { flex: 1 1 190px; }
+            .calculator-actions .btn-reset { flex: 0 0 auto; }
             .form-select, .form-control { font-size: 16px; }
             .table { min-width: 600px; }
             .sample-btn { bottom: max(.75rem, env(safe-area-inset-bottom)); padding: .65rem .9rem; font-size: .82rem; }
             .payment-help-fab { bottom: max(.75rem, env(safe-area-inset-bottom)); padding: .6rem .8rem; font-size: .8rem; }
             .modal-dialog { margin: .5rem; }
             #paymentIssueModal .issue-actions { grid-template-columns: 1fr; }
+            .retrieve-entry { align-items: flex-start; flex-direction: column; gap: .65rem; padding: .75rem; }
+            .retrieve-entry .retrieve-action { align-self: flex-start; }
         }
         @media (max-width: 380px) {
             .step-label { font-size: .66rem; }
@@ -1148,6 +1167,19 @@
                         <span class="step-label">Results</span>
                     </div>
                 </div>
+
+                <section class="retrieve-entry" aria-labelledby="retrieveEntryTitle">
+                    <div class="retrieve-entry-copy">
+                        <span class="retrieve-entry-icon" aria-hidden="true"><i class="fas fa-receipt"></i></span>
+                        <div>
+                            <h2 id="retrieveEntryTitle">Already paid?</h2>
+                            <p>Use your KCSE index and M-Pesa receipt to get your saved results.</p>
+                        </div>
+                    </div>
+                    <button class="btn btn-outline-primary btn-sm retrieve-action" type="button" onclick="showRetrieveModal()">
+                        <i class="fas fa-arrow-right me-1" aria-hidden="true"></i> Retrieve results
+                    </button>
+                </section>
                 
                 <!-- User Status Display -->
                 <div id="userStatusBar" class="alert alert-info" style="display: none;">
@@ -1164,19 +1196,6 @@
                                 <i class="fas fa-sign-out-alt me-1"></i> Logout
                             </button>
                         </div>
-                    </div>
-                </div>
-                
-                <!-- Already Paid? Retrieve Results -->
-                <div class="alert alert-info" style="margin-bottom: 25px;">
-                    <div class="d-flex justify-content-between align-items-center flex-wrap">
-                        <div>
-                            <h5 class="mb-1"><i class="fas fa-search me-2"></i>Already Paid? Retrieve Your Results</h5>
-                            <p class="mb-0">Enter your KCSE index and M-Pesa receipt number to view previous results</p>
-                        </div>
-                        <button class="btn btn-primary mt-2 mt-md-0" onclick="showRetrieveModal()">
-                            <i class="fas fa-search me-2"></i> Retrieve Results
-                        </button>
                     </div>
                 </div>
                 
@@ -1868,8 +1887,8 @@
                     
                     <div class="subject-category"><h4 class="category-title">Additional subjects</h4><div class="row"><div class="col-md-4"><div class="form-group"><label for="mathematics_b" class="form-label">Mathematics B:</label><select id="mathematics_b" name="mathematics_b" class="form-select"><option value="">Select Grade</option><option value="A">A (12 points)</option><option value="A-">A- (11 points)</option><option value="B+">B+ (10 points)</option><option value="B">B (9 points)</option><option value="B-">B- (8 points)</option><option value="C+">C+ (7 points)</option><option value="C">C (6 points)</option><option value="C-">C- (5 points)</option><option value="D+">D+ (4 points)</option><option value="D">D (3 points)</option><option value="D-">D- (2 points)</option><option value="E">E (1 points)</option></select></div></div></div></div>
                     <!-- Action Buttons -->
-                    <div class="text-center mt-5 mb-4">
-                        <button type="submit" class="btn btn-calculate me-3" id="calculateBtn">
+                    <div class="calculator-actions">
+                        <button type="submit" class="btn btn-calculate" id="calculateBtn">
                             <i class="fas fa-calculator me-2"></i> Calculate Cluster Points
                         </button>
                         <button type="button" class="btn btn-reset" onclick="resetForm()">
@@ -1963,12 +1982,6 @@
                 </div>
             </div>
             
-            <div class="card-footer text-center py-3">
-                <small style="color: var(--kuccps-medium-grey);">
-                    <i class="fas fa-university me-1"></i> 
-                    KCSE Cluster Points Calculator © 2026 | Based on Official KUCCPS University Admission Requirements
-                </small>
-            </div>
         </div>
     </div>
 
@@ -2023,6 +2036,9 @@
         </div>
     </section>
     </main>
+    <footer class="site-footer">
+        <small><i class="fas fa-university me-1" aria-hidden="true"></i>KCSE Cluster Points Calculator © 2026 · Independent estimate based on KUCCPS programme requirements</small>
+    </footer>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
     <script>
     // Keep grade entry compact: show one subject group at a time.
